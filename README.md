@@ -368,7 +368,7 @@ Full Stack Developer Intern / Junior Sales Marketing
 Email: abthalakbar@gmail.com
 
 LinkedIn:
-https://linkedin.com/in/abthal-akbar-595a4828a
+https://linkedin.com/in/abthal-akbar
 
 GitHub:
 https://github.com/butterscotchh
