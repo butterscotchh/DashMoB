@@ -1,15 +1,19 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 
-  (process.env.NODE_ENV === 'production'
-    ? 'https://dashboard-backend-virid.vercel.app'
-    : 'http://localhost:5000');
+const envApiUrl = process.env.REACT_APP_API_URL;
+const isLocalhostUrl = envApiUrl && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envApiUrl);
+const API_BASE_URL = envApiUrl && !isLocalhostUrl ? envApiUrl : '';
+
+let inMemoryToken = null;
+let inMemoryUser = null;
 
 // Create axios instance dengan config dinamis
 const api = axios.create({
     baseURL: API_BASE_URL,
+    withCredentials: true,
     headers: {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
     },
     timeout: process.env.NODE_ENV === 'production' ? 15000 : 10000,
 });
@@ -24,9 +28,8 @@ if (process.env.NODE_ENV === 'development') {
 // Request interceptor untuk menambahkan token
 api.interceptors.request.use(
     (config) => {
-        const token = localStorage.getItem('accessToken');
-        if (token) {
-            config.headers.Authorization = `Bearer ${token}`;
+        if (inMemoryToken) {
+            config.headers.Authorization = `Bearer ${inMemoryToken}`;
         }
         
         // Log request di development
@@ -56,13 +59,16 @@ api.interceptors.response.use(
             console.error('❌ API Error:', error.response?.status, error.config?.url, error.message);
         }
         
-        // Jika token expired, redirect ke login
+        // Jika token expired, bersihkan state sesi di memori dan beri tahu router
         if (error.response && error.response.status === 401) {
-            // Hapus semua data dari localStorage
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('user');
-            // Redirect ke login page
-            window.location.href = '/login';
+            inMemoryToken = null;
+            inMemoryUser = null;
+            const requestUrl = error.config?.url || '';
+            const isAuthProbe = ['/api/login', '/api/verify-token', '/api/auth/setup-admin', '/api/auth/setup-status']
+                .some(path => requestUrl.includes(path));
+            if (!isAuthProbe && typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('auth:unauthorized'));
+            }
         }
         return Promise.reject(error);
     }
@@ -77,6 +83,37 @@ const getDeviceType = () => {
 
 const authService = {
     // ============ AUTHENTICATION ============
+
+    async getSetupStatus() {
+        try {
+            const response = await api.get('/api/auth/setup-status');
+            return response.data;
+        } catch (error) {
+            console.error('Setup status error:', error);
+            return {
+                success: false,
+                needsSetup: false
+            };
+        }
+    },
+
+    async setupAdmin(payload) {
+        try {
+            const response = await api.post('/api/auth/setup-admin', payload);
+            const data = response.data;
+            if (data.success) {
+                inMemoryToken = data.accessToken || null;
+                inMemoryUser = data.user || null;
+            }
+            return data;
+        } catch (error) {
+            console.error('Setup admin error:', error);
+            return {
+                success: false,
+                error: error.response?.data?.error || 'Gagal mengatur akun admin'
+            };
+        }
+    },
     
     // Login
     async login(username, password) {
@@ -85,8 +122,8 @@ const authService = {
             const data = response.data;
             
             if (data.success) {
-                localStorage.setItem('accessToken', data.accessToken);
-                localStorage.setItem('user', JSON.stringify(data.user));
+                inMemoryToken = data.accessToken || null;
+                inMemoryUser = data.user || null;
             }
             
             return data;
@@ -94,6 +131,7 @@ const authService = {
             console.error('Login error:', error);
             return {
                 success: false,
+                needsSetup: Boolean(error.response?.data?.needsSetup),
                 error: error.response?.data?.error || 'Login failed'
             };
         }
@@ -124,14 +162,13 @@ const authService = {
                 clearTimeout(timeoutId);
             }
             
-            // 3. HAPUS DATA LOKAL
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('user');
+            // 3. HAPUS DATA SESI DI MEMORI
+            inMemoryToken = null;
+            inMemoryUser = null;
             
-            // 4. REDIRECT CEPAT
-            setTimeout(() => {
-                window.location.href = '/login';
-            }, 50); // Delay kecil untuk smooth transition
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('auth:unauthorized'));
+            }
             
             return { 
                 success: true, 
@@ -141,10 +178,11 @@ const authService = {
         } catch (error) {
             console.error('Unexpected logout error:', error);
             
-            // FALLBACK: Pastikan data dihapus dan redirect
-            localStorage.removeItem('accessToken');
-            localStorage.removeItem('user');
-            window.location.href = '/login';
+            inMemoryToken = null;
+            inMemoryUser = null;
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('auth:unauthorized'));
+            }
             
             return { 
                 success: true, 
@@ -157,8 +195,13 @@ const authService = {
     async verifyToken() {
         try {
             const response = await api.get('/api/verify-token');
+            if (response.data?.success && response.data?.user) {
+                inMemoryUser = response.data.user;
+            }
             return response.data;
         } catch (error) {
+            inMemoryToken = null;
+            inMemoryUser = null;
             console.error('Token verification error:', error);
             return {
                 success: false,
@@ -183,13 +226,12 @@ const authService = {
     
     // Check if user is authenticated
     isAuthenticated() {
-        return !!localStorage.getItem('accessToken');
+        return Boolean(inMemoryToken || inMemoryUser);
     },
     
-    // Get current user from localStorage
+    // Get current user from memory
     getCurrentUser() {
-        const userStr = localStorage.getItem('user');
-        return userStr ? JSON.parse(userStr) : null;
+        return inMemoryUser;
     },
     
     // ============ NEW FUNCTIONS ============
@@ -201,8 +243,7 @@ const authService = {
             const data = response.data;
             
             if (data.success && data.user) {
-                // Update localStorage dengan data lengkap
-                localStorage.setItem('user', JSON.stringify(data.user));
+                inMemoryUser = data.user;
                 return data.user;
             }
             return null;
@@ -214,25 +255,22 @@ const authService = {
     
     // Check auth status dengan fetch data terbaru
     async checkAuthStatus() {
-        if (!this.isAuthenticated()) {
-            return { authenticated: false, user: null };
-        }
-        
         try {
             const verifyResponse = await this.verifyToken();
-            if (verifyResponse.success) {
+            if (verifyResponse?.success) {
                 // Fetch data user terbaru dari server
                 const freshUser = await this.fetchUserProfile();
                 return { 
                     authenticated: true, 
                     user: freshUser || this.getCurrentUser()
                 };
-            } else {
-                this.logout();
-                return { authenticated: false, user: null };
             }
+            inMemoryToken = null;
+            inMemoryUser = null;
+            return { authenticated: false, user: null };
         } catch (error) {
-            this.logout();
+            inMemoryToken = null;
+            inMemoryUser = null;
             return { authenticated: false, user: null };
         }
     },
@@ -263,6 +301,20 @@ async logActivity(action, userData = {}, details = {}) {
         };
     }
 },
+    // Get all activity logs
+    async getActivityLogs(params = {}) {
+        try {
+            const response = await api.get('/api/activity-logs', { params });
+            return response.data;
+        } catch (error) {
+            console.error('Get activity logs error:', error);
+            return {
+                success: false,
+                error: error.response?.data?.error || 'Failed to get activity logs'
+            };
+        }
+    },
+
     // Get user's own activity logs
     async getMyActivityLogs(params = {}) {
         try {
@@ -300,14 +352,17 @@ async logActivity(action, userData = {}, details = {}) {
             const responseData = response.data;
             
             if (responseData.success) {
+                if (responseData.accessToken) {
+                    inMemoryToken = responseData.accessToken;
+                }
                 // Fetch data terbaru dari server untuk pastikan data lengkap
                 if (responseData.user) {
-                    localStorage.setItem('user', JSON.stringify(responseData.user));
+                    inMemoryUser = responseData.user;
                 } else {
                     // Jika server tidak return user data, fetch ulang
                     const freshUser = await this.fetchUserProfile();
                     if (freshUser) {
-                        localStorage.setItem('user', JSON.stringify(freshUser));
+                        inMemoryUser = freshUser;
                         responseData.user = freshUser;
                     }
                 }
@@ -699,17 +754,20 @@ async logActivity(action, userData = {}, details = {}) {
     
     // Save user data
     saveUserData(user, token) {
-        localStorage.setItem('user', JSON.stringify(user));
-        localStorage.setItem('accessToken', token);
+        inMemoryUser = user || null;
+        inMemoryToken = token || null;
     },
     
     // Get auth headers (untuk fetch API jika perlu)
     getAuthHeaders() {
-        const token = localStorage.getItem('accessToken');
-        return {
+        const headers = {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
+            'X-Requested-With': 'XMLHttpRequest'
         };
+        if (inMemoryToken) {
+            headers['Authorization'] = `Bearer ${inMemoryToken}`;
+        }
+        return headers;
     },
     
     // ============ FUNGSI UNTUK PROFILE PAGE ============

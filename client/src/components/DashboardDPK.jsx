@@ -78,7 +78,7 @@ const DashboardDPK = ({ user, dashboardData }) => {
             giro: toNumber(item.giro),
             deposito: toNumber(item.deposito),
             casa: toNumber(item.casa),
-            casaPercentage: toNumber(item.casa_percentage),
+            casaPercentage: toNumber(item.casa_percentage ?? item.casaPercentage),
             target_dpk: toNumber(item.target_dpk),
             target_tabungan: toNumber(item.target_tabungan),
             target_giro: toNumber(item.target_giro),

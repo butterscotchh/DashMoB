@@ -1,0 +1,16 @@
+{
+  "name": "dashmob",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "build": "npm --workspace=client run build",
+    "build:frontend": "npm --workspace=client run build",
+    "dev": "node -e \"if(!require('fs').existsSync('client/build/index.html'))require('child_process').execSync('npm run build',{stdio:'inherit'})\" && node server/server.js",
+    "start": "node server/server.js",
+    "lint": "node --check server/server.js && node --check server/mockDb.js"
+  }
+}

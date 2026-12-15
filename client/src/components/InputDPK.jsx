@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
   Save, 
@@ -20,6 +21,8 @@ import {
 import authService from '../services/auth';
 
 const InputDPK = ({ onError }) => {
+  const navigate = useNavigate();
+  const redirectTimerRef = useRef(null);
   // State untuk periode custom dengan TAHUN
   const [customDate, setCustomDate] = useState({
     day: '01',
@@ -62,6 +65,11 @@ const InputDPK = ({ onError }) => {
   // Load data saat komponen mount
   useEffect(() => {
     loadAllDPKData();
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
   }, []);
 
   // Update current data berdasarkan periode yang dipilih
@@ -339,13 +347,17 @@ const InputDPK = ({ onError }) => {
   };
 
   const validateCustomDate = () => {
-    const day = parseInt(customDate.day);
-    const month = parseInt(customDate.month);
-    const year = parseInt(customDate.year);
+    const day = parseInt(customDate.day, 10);
+    const month = parseInt(customDate.month, 10);
+    const year = parseInt(customDate.year, 10);
     
-    if (day < 1 || day > 31) return 'Hari harus antara 1-31';
-    if (month < 1 || month > 12) return 'Bulan harus antara 1-12';
-    if (year < 2000 || year > 2100) return 'Tahun harus antara 2000-2100';
+    if (isNaN(day) || day < 1 || day > 31) return 'Hari harus antara 1-31';
+    if (isNaN(month) || month < 1 || month > 12) return 'Bulan harus antara 1-12';
+    if (isNaN(year) || year < 2000 || year > 2100) return 'Tahun harus antara 2000-2100';
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return 'Tanggal tidak valid untuk bulan dan tahun yang dipilih';
+    }
     return null;
   };
 
@@ -465,8 +477,11 @@ const InputDPK = ({ onError }) => {
         
         setSelectedPeriod(periodKey);
         
-        setTimeout(() => {
-          window.location.href = '/dashboard';
+        if (redirectTimerRef.current) {
+          clearTimeout(redirectTimerRef.current);
+        }
+        redirectTimerRef.current = setTimeout(() => {
+          navigate('/dashboard');
         }, 1500);
       } else {
         const errorMsg = response.error || response.message || 'Gagal menyimpan data';
@@ -531,9 +546,30 @@ const InputDPK = ({ onError }) => {
     ];
 
     const tabunganCategories = [
-      { field: 'tabungan_haji', label: 'Tabungan Haji', icon: <Landmark className="w-5 h-5" />, color: 'purple' },
-      { field: 'tabungan_bisnis', label: 'Tabungan Bisnis', icon: <Building2 className="w-5 h-5" />, color: 'blue' },
-      { field: 'tabungan_emas', label: 'Tabungan Emas', icon: <Gem className="w-5 h-5" />, color: 'amber' }
+      {
+        field: 'tabungan_haji',
+        label: 'Tabungan Haji',
+        icon: <Landmark className="w-5 h-5" />,
+        bgClass: 'bg-purple-50',
+        textClass: 'text-purple-600',
+        focusClass: 'focus:ring-purple-500 focus:border-purple-500'
+      },
+      {
+        field: 'tabungan_bisnis',
+        label: 'Tabungan Bisnis',
+        icon: <Building2 className="w-5 h-5" />,
+        bgClass: 'bg-blue-50',
+        textClass: 'text-blue-600',
+        focusClass: 'focus:ring-blue-500 focus:border-blue-500'
+      },
+      {
+        field: 'tabungan_emas',
+        label: 'Tabungan Emas',
+        icon: <Gem className="w-5 h-5" />,
+        bgClass: 'bg-amber-50',
+        textClass: 'text-amber-600',
+        focusClass: 'focus:ring-amber-500 focus:border-amber-500'
+      }
     ];
 
     return (
@@ -616,11 +652,11 @@ const InputDPK = ({ onError }) => {
             Detail Tabungan
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
-            {tabunganCategories.map(({ field, label, icon, color }) => (
+            {tabunganCategories.map(({ field, label, icon, bgClass, textClass, focusClass }) => (
               <div key={field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-4">
                 <div className="flex items-center mb-2 md:mb-3">
-                  <div className={`p-1.5 md:p-2 rounded-lg ${color}-50 mr-2 md:mr-3`}>
-                    <div className={`text-${color}-600`}>
+                  <div className={`p-1.5 md:p-2 rounded-lg ${bgClass} mr-2 md:mr-3`}>
+                    <div className={textClass}>
                       {icon}
                     </div>
                   </div>
@@ -644,7 +680,7 @@ const InputDPK = ({ onError }) => {
                         value={tabunganData[field] || ''}
                         onChange={(e) => handleTabunganChange(field, e.target.value)}
                         placeholder={`Contoh: ${getPlaceholderValue(field)}`}
-                        className={`pl-8 md:pl-10 pr-3 py-2 text-sm w-full border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-${color}-500 focus:border-${color}-500 transition duration-200`}
+                        className={`pl-8 md:pl-10 pr-3 py-2 text-sm w-full border border-gray-300 rounded-lg focus:outline-none focus:ring-2 ${focusClass} transition duration-200`}
                         disabled={loading}
                       />
                     </div>

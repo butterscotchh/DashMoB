@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { 
   Save, 
@@ -18,6 +19,8 @@ import {
 import authService from '../services/auth';
 
 const InputNPF = ({ onError }) => {
+  const navigate = useNavigate();
+  const redirectTimerRef = useRef(null);
   // State untuk periode custom dengan TAHUN
   const [customDate, setCustomDate] = useState({
     day: '01',
@@ -56,6 +59,11 @@ const InputNPF = ({ onError }) => {
   // Load data saat komponen mount
   useEffect(() => {
     loadAllNPFData();
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
   }, []);
 
   // Update current data berdasarkan periode yang dipilih
@@ -295,18 +303,22 @@ const InputNPF = ({ onError }) => {
   };
 
   const validateCustomDate = () => {
-    const day = parseInt(customDate.day);
-    const month = parseInt(customDate.month);
-    const year = parseInt(customDate.year);
+    const day = parseInt(customDate.day, 10);
+    const month = parseInt(customDate.month, 10);
+    const year = parseInt(customDate.year, 10);
     
-    if (day < 1 || day > 31) {
+    if (isNaN(day) || day < 1 || day > 31) {
       return 'Hari harus antara 1-31';
     }
-    if (month < 1 || month > 12) {
+    if (isNaN(month) || month < 1 || month > 12) {
       return 'Bulan harus antara 1-12';
     }
-    if (year < 2000 || year > 2100) {
+    if (isNaN(year) || year < 2000 || year > 2100) {
       return 'Tahun harus antara 2000-2100';
+    }
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return 'Tanggal tidak valid untuk bulan dan tahun yang dipilih';
     }
     return null;
   };
@@ -391,8 +403,11 @@ const InputNPF = ({ onError }) => {
         setSelectedPeriod(periodKey);
         
         // Redirect setelah 2 detik
-        setTimeout(() => {
-          window.location.href = '/dashboard';
+        if (redirectTimerRef.current) {
+          clearTimeout(redirectTimerRef.current);
+        }
+        redirectTimerRef.current = setTimeout(() => {
+          navigate('/dashboard');
         }, 2000);
       } else {
         const errorMsg = response.error || response.message || 'Gagal menyimpan data NPF';

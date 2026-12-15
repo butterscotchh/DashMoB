@@ -413,9 +413,9 @@ const DashboardSummary = () => {
             ? parseFloat(value.replace('%', '')) 
             : typeof value === 'number' ? value : 0;
         
-        if (num >= 100) return 'bg-emerald-100 text-emerald-800';
-        if (num >= 95.5) return 'bg-amber-100 text-amber-800';
-        return 'bg-red-100 text-red-800';
+        if (num >= 100) return 'text-emerald-700';
+        if (num >= 95.5) return 'text-amber-700';
+        return 'text-red-700';
     };
 
     // Get icon for each segment
@@ -884,73 +884,86 @@ const DashboardSummary = () => {
     const pieChartsData = getPieChartData();
 
     return (
-        <>
+        <div className="space-y-8">
+            {/* All Performance Cards */}
+            <section>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                        <BarChart3 className="w-5 h-5 text-teal-700" />
+                        <span>Ringkasan Kinerja Terkini</span>
+                    </h3>
+                    {latestPeriod && (
+                        <span className="text-xs text-slate-500 font-mono tabular-nums">
+                            Periode · {latestPeriod}
+                        </span>
+                    )}
+                </div>
 
-            {/* All Performance Cards (18 cards total) */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="mb-8"
-            >
-                <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
-                    <BarChart3 className="w-6 h-6 mr-3 text-emerald-500" />
-                    Ringkasan Kinerja Terkini
-                </h2>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-6">
-                    {allPerformanceCards.map((item, index) => (
-                        <div 
-                            key={index} 
-                            className="bg-white rounded-2xl shadow-lg border border-gray-100 hover:shadow-xl transition-shadow duration-300"
-                        >
-                            <div className={`h-2 bg-gradient-to-r ${item.color}`}></div>
-                            <div className="p-5">
-                                <div className="flex justify-between items-start mb-3">
-                                    <div className="flex items-center">
-                                        <div className="p-2 rounded-lg bg-gray-100 mr-2">
-                                            <div className={item.type === 'npf' ? 'text-red-500' : 
-                                                          item.type === 'tabungan_khusus' ? 'text-blue-500' : 
-                                                          'text-emerald-500'}>
-                                                {item.icon}
-                                            </div>
+                {loading ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                        {Array.from({ length: 5 }).map((_, idx) => (
+                            <div key={idx} className="bg-white border border-slate-200 rounded-xl p-5 animate-pulse">
+                                <div className="h-4 w-20 bg-slate-200 rounded mb-4" />
+                                <div className="h-7 w-28 bg-slate-200 rounded mb-3" />
+                                <div className="h-3 w-full bg-slate-100 rounded" />
+                            </div>
+                        ))}
+                    </div>
+                ) : allPerformanceCards.length === 0 ? (
+                    <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
+                        <p className="text-sm font-medium text-slate-700">Belum ada data kinerja cabang.</p>
+                        <p className="text-xs text-slate-500 mt-1">Tambahkan data periode pertama melalui menu Input Data.</p>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+                        {allPerformanceCards.map((item, index) => (
+                            <div
+                                key={index}
+                                className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 hover:border-slate-300 transition-colors"
+                            >
+                                <div className="flex items-center justify-between gap-2 mb-3">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <div className={`shrink-0 ${
+                                            item.type === 'npf'
+                                                ? 'text-red-600'
+                                                : item.type === 'tabungan_khusus'
+                                                ? 'text-blue-600'
+                                                : 'text-teal-700'
+                                        }`}>
+                                            {item.icon}
                                         </div>
-                                        <h3 className="text-lg font-bold text-gray-900">{item.name}</h3>
+                                        <h4 className="text-sm font-semibold text-slate-900 truncate">{item.name}</h4>
                                     </div>
                                     {item.achievement && item.achievement !== '-' && (
-                                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
+                                        <span className={`text-xs font-mono font-semibold tabular-nums shrink-0 ${
                                             getAchievementColor(item.achievement)
                                         }`}>
                                             {item.achievement}
                                         </span>
                                     )}
                                 </div>
-                                
-                                {/* Font lebih besar untuk tabungan khusus */}
-                                <p className={`font-bold text-gray-900 mb-3 ${
-                                    item.type === 'tabungan_khusus' ? 'text-3xl' : 'text-2xl'
-                                }`}>
+
+                                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mb-3">
                                     {item.value}
                                 </p>
-                                
-                                {/* Hanya tampilkan MTD/YTD untuk card yang bukan tabungan khusus */}
+
                                 {item.type !== 'tabungan_khusus' && (
-                                    <div className="space-y-1.5">
+                                    <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
                                         <div className="flex justify-between items-center">
-                                            <span className="text-sm text-gray-600">MTD:</span>
-                                            <div className="flex items-center">
-                                                <span className="font-medium text-gray-900">{item.mtd}</span>
-                                                <span className={`ml-1 ${getTrendColor(item.mtdTrend === 'up' ? 1 : -1)}`}>
+                                            <span className="text-slate-500">MTD</span>
+                                            <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
+                                                <span>{item.mtd}</span>
+                                                <span className={getTrendColor(item.mtdTrend === 'up' ? 1 : -1)}>
                                                     {getTrendIcon(item.mtdTrend === 'up' ? 1 : -1)}
                                                 </span>
                                             </div>
                                         </div>
-                                        
+
                                         <div className="flex justify-between items-center">
-                                            <span className="text-sm text-gray-600">YTD:</span>
-                                            <div className="flex items-center">
-                                                <span className="font-medium text-gray-900">{item.ytd}</span>
-                                                <span className={`ml-1 ${getTrendColor(item.ytdTrend === 'up' ? 1 : -1)}`}>
+                                            <span className="text-slate-500">YTD</span>
+                                            <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
+                                                <span>{item.ytd}</span>
+                                                <span className={getTrendColor(item.ytdTrend === 'up' ? 1 : -1)}>
                                                     {getTrendIcon(item.ytdTrend === 'up' ? 1 : -1)}
                                                 </span>
                                             </div>
@@ -958,145 +971,121 @@ const DashboardSummary = () => {
                                     </div>
                                 )}
                             </div>
-                        </div>
-                    ))}
-                </div>
-            </motion.div>
+                        ))}
+                    </div>
+                )}
+            </section>
 
             {/* All Pie Charts (4 pie charts) */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                className="mb-8"
-            >
-                <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
-                    <PieChart className="w-6 h-6 mr-3 text-emerald-500" />
-                    Ringkasan Komposisi Terkini
-                </h2>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <section>
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
+                    <PieChart className="w-5 h-5 text-teal-700" />
+                    <span>Ringkasan Komposisi Terkini</span>
+                </h3>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                     {pieChartsData.map((chart, index) => (
-                        <div key={index} className="bg-white rounded-2xl shadow-lg border border-gray-100">
-                            <div className={`h-2 bg-gradient-to-r ${chart.color}`}></div>
-                            <div className="p-5">
-                                <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-                                    <PieChart className={`w-5 h-5 mr-2 ${chart.iconColor}`} />
-                                    {chart.title}
-                                </h3>
-                                
-                                <div className="flex flex-col items-center">
-                                    <div className="relative w-24 h-24 mb-4">
-                                        {chart.data && chart.totalValue > 0 ? (
-                                            <>
-                                                <svg className="w-full h-full" viewBox="0 0 100 100">
-                                                    {(() => {
-                                                        let accumulatedOffset = 0;
-                                                        return chart.segments.map((seg, idx) => {
-                                                            const percent = chart.totalValue > 0 ? (seg.value / chart.totalValue) * 100 : 0;
-                                                            const strokeLength = (percent / 100) * 251.2;
-                                                            const segment = (
-                                                                <circle
-                                                                    key={idx}
-                                                                    cx="50"
-                                                                    cy="50"
-                                                                    r="40"
-                                                                    fill="transparent"
-                                                                    stroke={seg.color}
-                                                                    strokeWidth="20"
-                                                                    strokeDasharray={`${strokeLength} 251.2`}
-                                                                    strokeDashoffset={`${-accumulatedOffset}`}
-                                                                    transform="rotate(-90 50 50)"
-                                                                />
-                                                            );
-                                                            accumulatedOffset += strokeLength;
-                                                            return segment;
-                                                        });
-                                                    })()}
-                                                    <circle cx="50" cy="50" r="30" fill="white" />
-                                                </svg>
-                                                <div className="absolute inset-0 flex items-center justify-center">
-                                                    <div className="text-center">
-                                                        <p className="text-sm font-bold text-gray-900">
-                                                            {chart.formatValue(chart.totalValue)}
-                                                        </p>
-                                                        <p className="text-xs text-gray-600">Total</p>
-                                                    </div>
-                                                </div>
-                                            </>
-                                        ) : (
-                                            <div className="w-full h-full rounded-full bg-gray-100 flex items-center justify-center">
+                        <div key={index} className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col">
+                            <div className="flex items-center justify-between gap-2 mb-4">
+                                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
+                                    <PieChart className={`w-4 h-4 ${chart.iconColor}`} />
+                                    <span>{chart.title}</span>
+                                </h4>
+                                <span className="text-xs font-mono text-slate-500 tabular-nums">
+                                    {chart.period}
+                                </span>
+                            </div>
+
+                            <div className="flex flex-col items-center flex-1">
+                                <div className="relative w-28 h-28 mb-4">
+                                    {chart.data && chart.totalValue > 0 ? (
+                                        <>
+                                            <svg className="w-full h-full" viewBox="0 0 100 100">
+                                                {(() => {
+                                                    let accumulatedOffset = 0;
+                                                    return chart.segments.map((seg, idx) => {
+                                                        const percent = chart.totalValue > 0 ? (seg.value / chart.totalValue) * 100 : 0;
+                                                        const strokeLength = (percent / 100) * 251.2;
+                                                        const segment = (
+                                                            <circle
+                                                                key={idx}
+                                                                cx="50"
+                                                                cy="50"
+                                                                r="40"
+                                                                fill="transparent"
+                                                                stroke={seg.color}
+                                                                strokeWidth="18"
+                                                                strokeDasharray={`${strokeLength} 251.2`}
+                                                                strokeDashoffset={`${-accumulatedOffset}`}
+                                                                transform="rotate(-90 50 50)"
+                                                            />
+                                                        );
+                                                        accumulatedOffset += strokeLength;
+                                                        return segment;
+                                                    });
+                                                })()}
+                                                <circle cx="50" cy="50" r="31" fill="white" />
+                                            </svg>
+                                            <div className="absolute inset-0 flex items-center justify-center">
                                                 <div className="text-center">
-                                                    <p className="text-sm font-bold text-gray-900">0</p>
-                                                    <p className="text-xs text-gray-600">Total</p>
+                                                    <p className="text-sm font-bold font-mono tabular-nums text-slate-900">
+                                                        {chart.formatValue(chart.totalValue)}
+                                                    </p>
+                                                    <p className="text-[11px] text-slate-500">Total</p>
                                                 </div>
                                             </div>
-                                        )}
-                                    </div>
-                                    
-                                    {/* Legend */}
-                                    <div className="w-full">
-                                        <div className="space-y-2">
-                                            {chart.segments.map((seg, idx) => (
-                                                <div key={idx} className="flex items-center justify-between p-2 bg-gray-50 rounded-lg">
-                                                    <div className="flex items-center">
-                                                        <div 
-                                                            className="w-2 h-2 rounded-full mr-2" 
-                                                            style={{ backgroundColor: seg.color }}
-                                                        ></div>
-                                                        <span className="text-xs text-gray-700">{seg.name}</span>
-                                                    </div>
-                                                    <div className="text-right">
-                                                        <p className="text-xs font-medium text-gray-900">
-                                                            {chart.formatValue(seg.value)}
-                                                        </p>
-                                                        <p className="text-xs text-gray-500">
-                                                            {chart.totalValue > 0 
-                                                                ? `${((seg.value / chart.totalValue) * 100).toFixed(1)}%`
-                                                                : '0.0%'
-                                                            }
-                                                        </p>
-                                                    </div>
-                                                </div>
-                                            ))}
+                                        </>
+                                    ) : (
+                                        <div className="w-full h-full rounded-full bg-slate-100 flex items-center justify-center">
+                                            <div className="text-center">
+                                                <p className="text-sm font-bold font-mono text-slate-900">0</p>
+                                                <p className="text-[11px] text-slate-500">Total</p>
+                                            </div>
                                         </div>
-                                    </div>
-                                    
-                                    <div className="mt-3 pt-3 border-t border-gray-100 w-full">
-                                        <p className="text-xs text-gray-500 text-center">
-                                            Data periode: {chart.period}
-                                        </p>
-                                    </div>
+                                    )}
+                                </div>
+
+                                {/* Legend */}
+                                <div className="w-full divide-y divide-slate-100 text-xs">
+                                    {chart.segments.map((seg, idx) => (
+                                        <div key={idx} className="py-2 flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                                    style={{ backgroundColor: seg.color }}
+                                                />
+                                                <span className="text-slate-700 truncate">{seg.name}</span>
+                                            </div>
+                                            <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                                                <span className="font-medium text-slate-900">
+                                                    {chart.formatValue(seg.value)}
+                                                </span>
+                                                <span className="text-slate-400 w-11 text-right">
+                                                    {chart.totalValue > 0
+                                                        ? `${((seg.value / chart.totalValue) * 100).toFixed(1)}%`
+                                                        : '0.0%'}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         </div>
                     ))}
                 </div>
-            </motion.div>
+            </section>
 
             {/* Error Display */}
             {error && (
-                <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="mb-6 mt-8"
-                >
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-4">
-                        <div className="flex items-center">
-                            <div className="flex-shrink-0">
-                                <AlertTriangle className="h-5 w-5 text-red-400" />
-                            </div>
-                            <div className="ml-3">
-                                <h3 className="text-sm font-medium text-red-800">Error</h3>
-                                <div className="mt-1 text-sm text-red-700">
-                                    <p>{error}</p>
-                                </div>
-                            </div>
-                        </div>
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3">
+                    <AlertTriangle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                        <h3 className="text-sm font-semibold text-red-800">Error</h3>
+                        <p className="mt-1 text-sm text-red-700">{error}</p>
                     </div>
-                </motion.div>
+                </div>
             )}
-        </>
+        </div>
     );
 };
 

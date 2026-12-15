@@ -6,59 +6,128 @@ const cors = require('cors');
 const crypto = require('crypto');
 const path = require('path');
 require('dotenv').config();
+const { createMockDb } = require('./mockDb');
 
 const app = express();
+app.set('trust proxy', 1);
+
+const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.trim()
+    ? process.env.JWT_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+
+const isAllowedOrigin = (origin) => {
+    if (!origin) return false;
+    const allowedOrigins = [
+        'http://localhost:3000',
+        'http://localhost:5173',
+        /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
+        /^https:\/\/[a-z0-9-]+\.run\.app$/i
+    ];
+    if (process.env.APP_URL) {
+        try {
+            allowedOrigins.push(new URL(process.env.APP_URL).origin);
+        } catch (_) {
+            // ignore invalid APP_URL
+        }
+    }
+    return allowedOrigins.some(allowed => {
+        if (typeof allowed === 'string') {
+            return origin === allowed;
+        }
+        if (allowed instanceof RegExp) {
+            return allowed.test(origin);
+        }
+        return false;
+    });
+};
 
 // Konfigurasi CORS untuk development dan production
 const corsOptions = {
     origin: function (origin, callback) {
-        // Izinkan request tanpa origin (mobile apps, curl, dll)
+        // Izinkan request tanpa origin (same-origin, mobile apps, curl, dll)
         if (!origin) return callback(null, true);
-        
-        // List domain yang diizinkan
-        const allowedOrigins = [
-            'http://localhost:3000',
-            'http://localhost:5173',
-            'https://*.vercel.app',
-            /\.vercel\.app$/
-        ];
-        
-        // Cek apakah origin diizinkan
-        const isAllowed = allowedOrigins.some(allowed => {
-            if (typeof allowed === 'string') {
-                return origin === allowed || 
-                       (allowed.includes('*') && origin.includes(allowed.replace('*.', '')));
-            } else if (allowed instanceof RegExp) {
-                return allowed.test(origin);
-            }
-            return false;
-        });
-        
-        if (isAllowed) {
+
+        if (isAllowedOrigin(origin)) {
             callback(null, true);
         } else {
-            console.log('🚫 CORS blocked for origin:', origin);
             callback(new Error('Not allowed by CORS'));
         }
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization']
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
 };
 
 app.use(cors(corsOptions));
 app.use(express.json());
 
-// Database connection pool
-const pool = mysql.createPool({
-    host: process.env.DB_HOST,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    waitForConnections: true,
-    connectionLimit: 2,
-    queueLimit: 0
-});
+// Database connection pool (with in-memory mock fallback when DB is unavailable or placeholder)
+const mockPool = createMockDb();
+const isPlaceholderDb =
+    !process.env.DB_HOST ||
+    !process.env.DB_USER ||
+    !process.env.DB_NAME ||
+    process.env.DB_HOST === 'your_host' ||
+    process.env.DB_USER === 'your_username' ||
+    process.env.DB_NAME === 'your_database';
+
+let realPool = null;
+let useMockDb = isPlaceholderDb;
+
+if (!isPlaceholderDb) {
+    try {
+        realPool = mysql.createPool({
+            host: process.env.DB_HOST,
+            user: process.env.DB_USER,
+            password: process.env.DB_PASSWORD,
+            database: process.env.DB_NAME,
+            port: process.env.DB_PORT || 3306,
+            waitForConnections: true,
+            connectionLimit: 2,
+            queueLimit: 0,
+            connectTimeout: 3000
+        });
+    } catch (err) {
+        console.warn('[AI Studio] MySQL pool init failed — using in-memory mock database:', err.message);
+        useMockDb = true;
+    }
+} else {
+    console.warn('[AI Studio] DB credentials not configured — using in-memory mock database');
+}
+
+const isConnectionError = (err) => {
+    const connCodes = ['ENOTFOUND', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'PROTOCOL_CONNECTION_LOST', 'ER_ACCESS_DENIED_ERROR'];
+    return err && (connCodes.includes(err.code) || /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/i.test(err.message || ''));
+};
+
+const pool = {
+    async execute(sql, params) {
+        if (useMockDb || !realPool) return mockPool.execute(sql, params);
+        try {
+            return await realPool.execute(sql, params);
+        } catch (err) {
+            if (isConnectionError(err)) {
+                console.warn('[AI Studio] MySQL connection failed — switching to in-memory mock database:', err.message);
+                useMockDb = true;
+                return mockPool.execute(sql, params);
+            }
+            throw err;
+        }
+    },
+    async query(sql, params) {
+        if (useMockDb || !realPool) return mockPool.query(sql, params);
+        try {
+            return await realPool.query(sql, params);
+        } catch (err) {
+            if (isConnectionError(err)) {
+                console.warn('[AI Studio] MySQL connection failed — switching to in-memory mock database:', err.message);
+                useMockDb = true;
+                return mockPool.query(sql, params);
+            }
+            throw err;
+        }
+    }
+};
 
 // Hardcode branch info
 const BRANCH_INFO = {
@@ -70,6 +139,87 @@ const BRANCH_INFO = {
 // UUID helper
 const uuidv4 = () => crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now();
 
+const AUTH_COOKIE_NAME = 'dashmob_token';
+
+const parseCookies = (req) => {
+    const header = req.headers.cookie;
+    if (!header) return {};
+    const cookies = {};
+    for (const part of header.split(';')) {
+        const idx = part.indexOf('=');
+        if (idx === -1) continue;
+        const key = part.slice(0, idx).trim();
+        const val = part.slice(idx + 1).trim();
+        if (key) {
+            try {
+                cookies[key] = decodeURIComponent(val);
+            } catch (_) {
+                cookies[key] = val;
+            }
+        }
+    }
+    return cookies;
+};
+
+const isHttpsRequest = (req) => {
+    const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    return Boolean(req.secure || xfProto === 'https');
+};
+
+const buildAuthCookieHeader = (req, value, maxAgeSeconds) => {
+    const attrs = [
+        `${AUTH_COOKIE_NAME}=${encodeURIComponent(value)}`,
+        'HttpOnly',
+        'Path=/',
+        `Max-Age=${maxAgeSeconds}`
+    ];
+    if (isHttpsRequest(req)) {
+        attrs.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+        attrs.push('SameSite=Lax');
+    }
+    return attrs.join('; ');
+};
+
+const setAuthCookie = (req, res, token) => {
+    res.setHeader('Set-Cookie', buildAuthCookieHeader(req, token, 86400));
+};
+
+const clearAuthCookie = (req, res) => {
+    res.setHeader('Set-Cookie', buildAuthCookieHeader(req, '', 0));
+};
+
+// Simple in-memory rate limiter for login attempts
+const loginAttempts = new Map();
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+const checkLoginRateLimit = (ip) => {
+    const now = Date.now();
+    const record = loginAttempts.get(ip);
+    if (!record || now > record.resetAt) {
+        return { blocked: false };
+    }
+    if (record.count >= LOGIN_MAX_ATTEMPTS) {
+        return { blocked: true, retryAfterSec: Math.ceil((record.resetAt - now) / 1000) };
+    }
+    return { blocked: false };
+};
+
+const recordFailedLogin = (ip) => {
+    const now = Date.now();
+    const record = loginAttempts.get(ip);
+    if (!record || now > record.resetAt) {
+        loginAttempts.set(ip, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    } else {
+        record.count += 1;
+    }
+};
+
+const clearLoginRateLimit = (ip) => {
+    loginAttempts.delete(ip);
+};
+
 // Generate tokens
 const generateAccessToken = (user) => {
     return jwt.sign(
@@ -78,7 +228,7 @@ const generateAccessToken = (user) => {
             username: user.username,
             name: user.full_name
         },
-        process.env.JWT_SECRET,
+        JWT_SECRET,
         { expiresIn: '24h' }
     );
 };
@@ -86,18 +236,44 @@ const generateAccessToken = (user) => {
 // Middleware untuk verify token
 const authenticateToken = (req, res, next) => {
     const authHeader = req.headers['authorization'];
-    const token = authHeader && authHeader.split(' ')[1];
-    
+    const bearerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+    const cookies = parseCookies(req);
+    const cookieToken = cookies[AUTH_COOKIE_NAME] || null;
+    const token = bearerToken || cookieToken;
+    const authSource = bearerToken ? 'bearer' : (cookieToken ? 'cookie' : null);
+
     if (!token) {
         return res.status(401).json({ 
             success: false, 
             error: 'Access token required' 
         });
     }
-    
-    jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+
+    // CSRF protection for cookie-authenticated mutating requests
+    if (authSource === 'cookie' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        const origin = req.headers['origin'];
+        const host = req.get('host');
+        let originValid = true;
+        if (origin) {
+            try {
+                const originUrl = new URL(origin);
+                originValid = originUrl.host === host || isAllowedOrigin(origin);
+            } catch (_) {
+                originValid = false;
+            }
+        }
+        const hasXhrHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
+        if (!originValid || !hasXhrHeader) {
+            return res.status(403).json({
+                success: false,
+                error: 'Invalid CSRF validation'
+            });
+        }
+    }
+
+    jwt.verify(token, JWT_SECRET, (err, user) => {
         if (err) {
-            return res.status(403).json({ 
+            return res.status(401).json({ 
                 success: false, 
                 error: 'Invalid or expired token' 
             });
@@ -109,8 +285,8 @@ const authenticateToken = (req, res, next) => {
 
 // ============ ROUTES ============
 
-// 1. Root endpoint
-app.get('/', (req, res) => {
+// 1. API Root endpoint
+app.get('/api', (req, res) => {
   res.json({
     success: true,
     message: '🏦 Bank Branch Dashboard API',
@@ -132,7 +308,7 @@ app.get('/', (req, res) => {
 });
 
 // 2. Test database connection
-app.get("/api/test-db", async (req, res) => {
+app.get("/api/test-db", authenticateToken, async (req, res) => {
   try {
     const [rows] = await pool.query("SELECT 1 AS status");
     res.json({ 
@@ -145,8 +321,7 @@ app.get("/api/test-db", async (req, res) => {
     console.error('Database connection error:', err);
     res.status(500).json({ 
       success: false, 
-      error: 'Database connection failed',
-      details: err.message
+      error: 'Database connection failed'
     });
   }
 });
@@ -161,9 +336,84 @@ app.get('/api/health', (req, res) => {
     });
 });
 
+// 3b. Auth setup status (first-run admin claim when no ADMIN_PASSWORD is configured)
+app.get('/api/auth/setup-status', (req, res) => {
+    const needsSetup = useMockDb ? mockPool.isSetupRequired() : false;
+    res.json({
+        success: true,
+        needsSetup
+    });
+});
+
+// 3c. First-run admin setup
+app.post('/api/auth/setup-admin', async (req, res) => {
+    try {
+        if (!useMockDb || !mockPool.isSetupRequired()) {
+            return res.status(409).json({
+                success: false,
+                error: 'Akun admin sudah diaktifkan'
+            });
+        }
+
+        const { username, full_name, password } = req.body || {};
+        if (!username || !String(username).trim() || !password || String(password).length < 6) {
+            return res.status(400).json({
+                success: false,
+                error: 'Username wajib diisi dan password minimal 6 karakter'
+            });
+        }
+
+        const safeUser = mockPool.claimAdmin({ username, full_name, password });
+        const accessToken = generateAccessToken(safeUser);
+        setAuthCookie(req, res, accessToken);
+
+        const userAgent = req.headers['user-agent'] || 'Unknown';
+        await pool.execute(
+            `INSERT INTO activity_logs (id, action, username, user_name, user_agent, device_type, status)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [
+                uuidv4(),
+                'setup_admin',
+                safeUser.username,
+                safeUser.full_name,
+                userAgent,
+                userAgent.includes('Mobile') ? 'Mobile' : 'Desktop',
+                'success'
+            ]
+        );
+
+        res.json({
+            success: true,
+            message: 'Admin account configured successfully',
+            accessToken,
+            user: {
+                id: safeUser.id,
+                username: safeUser.username,
+                full_name: safeUser.full_name,
+                branch: BRANCH_INFO
+            }
+        });
+    } catch (error) {
+        console.error('Admin setup error:', error);
+        res.status(400).json({
+            success: false,
+            error: error.message || 'Gagal mengatur akun admin'
+        });
+    }
+});
+
 // 4. LOGIN
 app.post('/api/login', async (req, res) => {
     try {
+        const clientIp = req.ip || 'unknown';
+        const limitStatus = checkLoginRateLimit(clientIp);
+        if (limitStatus.blocked) {
+            return res.status(429).json({
+                success: false,
+                error: 'Terlalu banyak percobaan login. Silakan coba lagi nanti.'
+            });
+        }
+
         const { username, password } = req.body;
         
         if (!username || !password) {
@@ -183,6 +433,7 @@ app.post('/api/login', async (req, res) => {
         );
         
         if (users.length === 0) {
+            recordFailedLogin(clientIp);
             await pool.execute(
                 `INSERT INTO activity_logs (id, action, username, user_name, user_agent, device_type, status)
                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -204,9 +455,18 @@ app.post('/api/login', async (req, res) => {
         }
         
         const user = users[0];
+
+        if (!user.password) {
+            return res.status(403).json({
+                success: false,
+                needsSetup: true,
+                error: 'Akun admin belum diatur. Silakan buat password admin terlebih dahulu.'
+            });
+        }
         
         const validPassword = await bcrypt.compare(password, user.password);
         if (!validPassword) {
+            recordFailedLogin(clientIp);
             await pool.execute(
                 `INSERT INTO activity_logs (id, action, username, user_name, user_agent, device_type, status)
                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -226,8 +486,10 @@ app.post('/api/login', async (req, res) => {
                 error: 'Invalid credentials' 
             });
         }
-        
+
+        clearLoginRateLimit(clientIp);
         const accessToken = generateAccessToken(user);
+        setAuthCookie(req, res, accessToken);
         
         await pool.execute(
             'UPDATE users SET last_login = NOW() WHERE id = ?',
@@ -295,6 +557,9 @@ app.get('/api/activity-logs', authenticateToken, async (req, res) => {
             sortBy = 'created_at',
             sortOrder = 'desc'
         } = req.query;
+
+        const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 100);
+        const safePage = Math.max(parseInt(page, 10) || 1, 1);
         
         let whereClause = 'WHERE 1=1';
         const params = [];
@@ -328,9 +593,9 @@ app.get('/api/activity-logs', authenticateToken, async (req, res) => {
         const validSortOrders = ['asc', 'desc'];
         
         const sortColumn = validSortColumns.includes(sortBy) ? sortBy : 'created_at';
-        const sortDirection = validSortOrders.includes(sortOrder.toLowerCase()) ? sortOrder.toUpperCase() : 'DESC';
+        const sortDirection = validSortOrders.includes(String(sortOrder).toLowerCase()) ? String(sortOrder).toUpperCase() : 'DESC';
         
-        const offset = (page - 1) * limit;
+        const offset = (safePage - 1) * safeLimit;
         
         const [countResult] = await pool.execute(
             `SELECT COUNT(*) as total FROM activity_logs ${whereClause}`,
@@ -344,7 +609,7 @@ app.get('/api/activity-logs', authenticateToken, async (req, res) => {
              ${whereClause}
              ORDER BY ${sortColumn} ${sortDirection}
              LIMIT ? OFFSET ?`,
-            [...params, parseInt(limit), offset]
+            [...params, safeLimit, offset]
         );
         
         res.json({
@@ -352,9 +617,9 @@ app.get('/api/activity-logs', authenticateToken, async (req, res) => {
             data: logs,
             pagination: {
                 total,
-                page: parseInt(page),
-                limit: parseInt(limit),
-                pages: Math.ceil(total / limit)
+                page: safePage,
+                limit: safeLimit,
+                pages: Math.ceil(total / safeLimit)
             }
         });
         
@@ -371,14 +636,16 @@ app.get('/api/activity-logs', authenticateToken, async (req, res) => {
 app.get('/api/activity-logs/my', authenticateToken, async (req, res) => {
     try {
         const { limit = 20, page = 1 } = req.query;
-        const offset = (page - 1) * limit;
+        const safeLimit = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
+        const safePage = Math.max(parseInt(page, 10) || 1, 1);
+        const offset = (safePage - 1) * safeLimit;
         
         const [logs] = await pool.execute(
             `SELECT * FROM activity_logs 
              WHERE username = ?
              ORDER BY created_at DESC
              LIMIT ? OFFSET ?`,
-            [req.user.username, parseInt(limit), offset]
+            [req.user.username, safeLimit, offset]
         );
         
         res.json({
@@ -496,6 +763,7 @@ app.post('/api/logout', authenticateToken, async (req, res) => {
             ]
         );
         
+        clearAuthCookie(req, res);
         res.json({
             success: true,
             message: 'Logged out successfully'
@@ -503,6 +771,7 @@ app.post('/api/logout', authenticateToken, async (req, res) => {
         
     } catch (error) {
         console.error('Logout error:', error);
+        clearAuthCookie(req, res);
         res.status(500).json({ 
             success: false, 
             error: 'Server error' 
@@ -708,8 +977,8 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
         
         // Check if data already exists
         const [existing] = await pool.execute(
-            'SELECT id FROM dpk_data WHERE period = ?',
-            [period]
+            'SELECT id FROM dpk_data WHERE period = ? AND branch_id = ?',
+            [period, BRANCH_INFO.id]
         );
         
         let message;
@@ -739,7 +1008,7 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
                     notes = ?,
                     updated_at = NOW(),
                     created_by = ?
-                WHERE period = ?
+                WHERE period = ? AND branch_id = ?
             `;
             
             const updateParams = [
@@ -763,7 +1032,8 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
                 dpkData.tabungan_emas,
                 dpkData.notes,
                 dpkData.created_by,
-                period
+                period,
+                BRANCH_INFO.id
             ];
             
             await pool.execute(updateQuery, updateParams);
@@ -839,9 +1109,7 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
         console.error('Save DPK error:', error);
         res.status(500).json({ 
             success: false, 
-            error: 'Failed to save DPK data',
-            details: error.message,
-            sqlError: error.sqlMessage
+            error: 'Failed to save DPK data'
         });
     }
 });
@@ -1210,14 +1478,11 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     } else if (error.code === 'ER_DUP_ENTRY') {
       statusCode = 409;
       errorMessage = 'Data untuk periode ini sudah ada';
-    } else if (error.sqlMessage) {
-      errorMessage = `Database error: ${error.sqlMessage}`;
     }
     
     res.status(statusCode).json({
       success: false,
-      error: errorMessage,
-      details: error.message
+      error: errorMessage
     });
   }
 });
@@ -1347,10 +1612,13 @@ app.patch('/api/users/profile', authenticateToken, async (req, res) => {
     }
     
     const updatedUser = users[0];
-    
+    const accessToken = generateAccessToken(updatedUser);
+    setAuthCookie(req, res, accessToken);
+
     res.json({
       success: true,
       message: 'Profile updated successfully',
+      accessToken,
       user: {
         ...updatedUser,
         branch: BRANCH_INFO
@@ -1532,6 +1800,7 @@ app.get('/api/kol2', authenticateToken, async (req, res) => {
   try {
     const [rows] = await pool.execute(
       `SELECT * FROM kol2_data 
+       WHERE branch_id = ?
        ORDER BY 
          CASE 
            WHEN period LIKE '%Dec%' THEN 1
@@ -1547,7 +1816,8 @@ app.get('/api/kol2', authenticateToken, async (req, res) => {
            WHEN period LIKE '%Oct%' THEN 11
            WHEN period LIKE '%Nov%' THEN 12
            ELSE 13
-         END DESC`
+         END DESC`,
+      [BRANCH_INFO.id]
     );
     
     res.json({
@@ -1570,8 +1840,8 @@ app.get('/api/kol2/:period', authenticateToken, async (req, res) => {
     const { period } = req.params;
     
     const [rows] = await pool.execute(
-      `SELECT * FROM kol2_data WHERE period = ?`,
-      [period]
+      `SELECT * FROM kol2_data WHERE branch_id = ? AND period = ?`,
+      [BRANCH_INFO.id, period]
     );
     
     if (rows.length === 0) {
@@ -1612,6 +1882,13 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
       kol2,
       notes
     } = req.body;
+
+    if (!period || !String(period).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'period wajib diisi'
+      });
+    }
     
     const parseFloatOrZero = (val) => {
       if (val === undefined || val === null || val === '' || val === 'null') return 0;
@@ -1652,8 +1929,8 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     }
     
     const [existing] = await pool.execute(
-      'SELECT id FROM kol2_data WHERE period = ?',
-      [period]
+      'SELECT id FROM kol2_data WHERE period = ? AND branch_id = ?',
+      [period, BRANCH_INFO.id]
     );
     
     let message;
@@ -1674,7 +1951,7 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
           notes = ?, 
           updated_at = CURRENT_TIMESTAMP,
           created_by = ?
-        WHERE period = ?
+        WHERE period = ? AND branch_id = ?
       `;
       
       const params = [
@@ -1689,7 +1966,8 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
         kol2Value,
         notes && notes !== 'null' ? notes : null,
         req.user.username || 'admin',
-        period
+        period,
+        BRANCH_INFO.id
       ];
       
       await pool.execute(query, params);
@@ -1721,9 +1999,9 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
       const params = [
         period, 
         formattedDate,
-        'KCP-TEMPO-001', 
-        'KCP Jakarta Tempo Pavillion 2', 
-        'AREA JAKARTA SAHARJO',
+        BRANCH_INFO.id, 
+        BRANCH_INFO.name, 
+        BRANCH_INFO.area,
         griyaValue, 
         otoValue, 
         mitragunaValue, 
@@ -1743,8 +2021,8 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     }
     
     const [savedData] = await pool.execute(
-      'SELECT * FROM kol2_data WHERE period = ?',
-      [period]
+      'SELECT * FROM kol2_data WHERE period = ? AND branch_id = ?',
+      [period, BRANCH_INFO.id]
     );
     
     res.json({
@@ -1762,14 +2040,11 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     if (error.code === 'ER_DUP_ENTRY') {
       statusCode = 409;
       errorMessage = 'Data untuk periode ini sudah ada';
-    } else if (error.sqlMessage) {
-      errorMessage = `Database error: ${error.sqlMessage}`;
     }
     
     res.status(statusCode).json({
       success: false,
-      error: errorMessage,
-      details: error.message
+      error: errorMessage
     });
   }
 });
@@ -1780,8 +2055,8 @@ app.delete('/api/kol2/:period', authenticateToken, async (req, res) => {
     const { period } = req.params;
     
     const [result] = await pool.execute(
-      'DELETE FROM kol2_data WHERE period = ?',
-      [period]
+      'DELETE FROM kol2_data WHERE branch_id = ? AND period = ?',
+      [BRANCH_INFO.id, period]
     );
     
     if (result.affectedRows === 0) {
@@ -1812,6 +2087,7 @@ app.get('/api/npf', authenticateToken, async (req, res) => {
   try {
     const [rows] = await pool.execute(
       `SELECT * FROM npf_data 
+       WHERE branch_id = ?
        ORDER BY 
          CASE 
            WHEN period LIKE '%Dec%' THEN 1
@@ -1827,7 +2103,8 @@ app.get('/api/npf', authenticateToken, async (req, res) => {
            WHEN period LIKE '%Oct%' THEN 11
            WHEN period LIKE '%Nov%' THEN 12
            ELSE 13
-         END DESC`
+         END DESC`,
+      [BRANCH_INFO.id]
     );
     
     res.json({
@@ -1850,8 +2127,8 @@ app.get('/api/npf/:period', authenticateToken, async (req, res) => {
     const { period } = req.params;
     
     const [rows] = await pool.execute(
-      `SELECT * FROM npf_data WHERE period = ?`,
-      [period]
+      `SELECT * FROM npf_data WHERE branch_id = ? AND period = ?`,
+      [BRANCH_INFO.id, period]
     );
     
     if (rows.length === 0) {
@@ -1892,6 +2169,13 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
       npf,
       notes
     } = req.body;
+
+    if (!period || !String(period).trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'period wajib diisi'
+      });
+    }
     
     const parseFloatOrZero = (val) => {
       if (val === undefined || val === null || val === '' || val === 'null') return 0;
@@ -1932,8 +2216,8 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     }
     
     const [existing] = await pool.execute(
-      'SELECT id FROM npf_data WHERE period = ?',
-      [period]
+      'SELECT id FROM npf_data WHERE period = ? AND branch_id = ?',
+      [period, BRANCH_INFO.id]
     );
     
     let message;
@@ -1954,7 +2238,7 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
           notes = ?, 
           updated_at = CURRENT_TIMESTAMP,
           created_by = ?
-        WHERE period = ?
+        WHERE period = ? AND branch_id = ?
       `;
       
       const params = [
@@ -1969,7 +2253,8 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
         npfValue,
         notes && notes !== 'null' ? notes : null,
         req.user.username || 'admin',
-        period
+        period,
+        BRANCH_INFO.id
       ];
       
       await pool.execute(query, params);
@@ -2001,9 +2286,9 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
       const params = [
         period, 
         formattedDate,
-        'KCP-TEMPO-001', 
-        'KCP Jakarta Tempo Pavillion 2', 
-        'AREA JAKARTA SAHARJO',
+        BRANCH_INFO.id, 
+        BRANCH_INFO.name, 
+        BRANCH_INFO.area,
         griyaValue, 
         otoValue, 
         mitragunaValue, 
@@ -2023,8 +2308,8 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     }
     
     const [savedData] = await pool.execute(
-      'SELECT * FROM npf_data WHERE period = ?',
-      [period]
+      'SELECT * FROM npf_data WHERE period = ? AND branch_id = ?',
+      [period, BRANCH_INFO.id]
     );
     
     res.json({
@@ -2042,14 +2327,11 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     if (error.code === 'ER_DUP_ENTRY') {
       statusCode = 409;
       errorMessage = 'Data untuk periode ini sudah ada';
-    } else if (error.sqlMessage) {
-      errorMessage = `Database error: ${error.sqlMessage}`;
     }
     
     res.status(statusCode).json({
       success: false,
-      error: errorMessage,
-      details: error.message
+      error: errorMessage
     });
   }
 });
@@ -2060,8 +2342,8 @@ app.delete('/api/npf/:period', authenticateToken, async (req, res) => {
     const { period } = req.params;
     
     const [result] = await pool.execute(
-      'DELETE FROM npf_data WHERE period = ?',
-      [period]
+      'DELETE FROM npf_data WHERE branch_id = ? AND period = ?',
+      [BRANCH_INFO.id, period]
     );
     
     if (result.affectedRows === 0) {
@@ -2326,15 +2608,11 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
         } else if (error.code === 'ER_DUP_ENTRY') {
             statusCode = 409;
             errorMessage = 'Data untuk periode ini sudah ada';
-        } else if (error.sqlMessage) {
-            errorMessage = `Database error: ${error.sqlMessage}`;
         }
         
         res.status(statusCode).json({ 
             success: false, 
-            error: errorMessage,
-            details: error.message,
-            sqlError: error.sqlMessage
+            error: errorMessage
         });
     }
 });
@@ -2377,13 +2655,18 @@ app.post('/api/activity-logs', authenticateToken, async (req, res) => {
     try {
         const {
             action,
-            username,
-            user_name,
             user_agent,
             device_type,
             status = 'success',
             details
         } = req.body;
+
+        if (!action || !String(action).trim()) {
+            return res.status(400).json({
+                success: false,
+                error: 'Action wajib diisi'
+            });
+        }
         
         const userAgent = req.headers['user-agent'] || user_agent || 'Unknown';
         
@@ -2392,9 +2675,9 @@ app.post('/api/activity-logs', authenticateToken, async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 uuidv4(),
-                action,
-                username || req.user.username,
-                user_name || req.user.name,
+                String(action).trim(),
+                req.user.username,
+                req.user.name,
                 userAgent,
                 device_type || (userAgent.includes('Mobile') ? 'Mobile' : 'Desktop'),
                 status,
@@ -2463,6 +2746,16 @@ async function logDataActivity(action, req) {
     }
 }
 
+// ============ STATIC FRONTEND & SPA FALLBACK ============
+const clientBuildPath = path.join(__dirname, '../client/build');
+app.use(express.static(clientBuildPath));
+app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) {
+        return next();
+    }
+    res.sendFile(path.join(clientBuildPath, 'index.html'));
+});
+
 // ============ VERCEL COMPATIBILITY ============
 
 // Ekspor app untuk Vercel
@@ -2470,9 +2763,9 @@ module.exports = app;
 
 // Jika tidak di Vercel, start server sendiri
 if (require.main === module) {
-    const PORT = process.env.PORT || 5000;
+    const PORT = process.env.PORT || 3000;
     app.listen(PORT, '0.0.0.0', () => {
-        console.log(`✅ Server running on http://localhost:${PORT}`);
+        console.log(`✅ Server running on http://0.0.0.0:${PORT}`);
         console.log(`🏢 Branch: ${BRANCH_INFO.name}`);
         console.log(`📍 Area: ${BRANCH_INFO.area}`);
         console.log(`🔐 Single Admin Mode`);

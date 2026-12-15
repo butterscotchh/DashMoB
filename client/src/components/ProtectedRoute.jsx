@@ -7,33 +7,37 @@ const ProtectedRoute = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
+        let active = true;
         const checkAuth = async () => {
             try {
-                if (authService.isAuthenticated()) {
-                    // Optional: Verify with server
-                    await authService.verifyToken();
-                    setIsAuthenticated(true);
-                } else {
-                    setIsAuthenticated(false);
+                const res = await authService.verifyToken();
+                if (active) {
+                    setIsAuthenticated(Boolean(res?.success));
                 }
             } catch (error) {
                 console.error('Auth check failed:', error);
-                setIsAuthenticated(false);
-                authService.logout();
+                if (active) {
+                    setIsAuthenticated(false);
+                }
             } finally {
-                setLoading(false);
+                if (active) {
+                    setLoading(false);
+                }
             }
         };
 
         checkAuth();
+        return () => {
+            active = false;
+        };
     }, []);
 
     if (loading) {
         return (
-            <div className="min-h-screen flex items-center justify-center bg-gray-50">
+            <div className="min-h-screen flex items-center justify-center bg-slate-50">
                 <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-                    <p className="mt-4 text-gray-600">Memverifikasi sesi...</p>
+                    <div className="animate-spin rounded-full h-10 w-10 border-2 border-slate-200 border-t-teal-700 mx-auto"></div>
+                    <p className="mt-3 text-sm text-slate-600">Memverifikasi sesi...</p>
                 </div>
             </div>
         );
