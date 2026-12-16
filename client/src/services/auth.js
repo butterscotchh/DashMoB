@@ -820,6 +820,50 @@ async logActivity(action, userData = {}, details = {}) {
                 error: 'Failed to get today activity summary'
             };
         }
+    },
+
+    // ============ IMPORT PDF, BATCH SAVE & RESET DATA ============
+
+    async parsePdfReport(fileBase64, fileName) {
+        try {
+            const response = await api.post('/api/import-pdf/parse', {
+                fileBase64,
+                fileName
+            });
+            return response.data;
+        } catch (error) {
+            console.error('Parse PDF error:', error);
+            return {
+                success: false,
+                error: error.response?.data?.error || 'Gagal membaca file PDF'
+            };
+        }
+    },
+
+    async batchSaveData(payload) {
+        try {
+            const response = await api.post('/api/data/batch-save', payload);
+            return response.data;
+        } catch (error) {
+            console.error('Batch save error:', error);
+            return {
+                success: false,
+                error: error.response?.data?.error || 'Gagal menyimpan seluruh segmen data'
+            };
+        }
+    },
+
+    async resetAllData() {
+        try {
+            const response = await api.delete('/api/data/reset');
+            return response.data;
+        } catch (error) {
+            console.error('Reset all data error:', error);
+            return {
+                success: false,
+                error: error.response?.data?.error || 'Gagal menghapus data lama'
+            };
+        }
     }
 };
 

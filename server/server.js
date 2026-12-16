@@ -7,9 +7,16 @@ const crypto = require('crypto');
 const path = require('path');
 require('dotenv').config();
 const { createMockDb } = require('./mockDb');
+const { parseDashboardPdfBuffer, toIsoDate } = require('./pdfParser');
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+});
 
 const JWT_SECRET = process.env.JWT_SECRET && process.env.JWT_SECRET.trim()
     ? process.env.JWT_SECRET.trim()
@@ -59,7 +66,14 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+const jsonParserDefault = express.json({ limit: '1mb' });
+const jsonParserPdf = express.json({ limit: '14mb' });
+app.use((req, res, next) => {
+    if (req.path === '/api/import-pdf/parse') {
+        return jsonParserPdf(req, res, next);
+    }
+    return jsonParserDefault(req, res, next);
+});
 
 // Database connection pool (with in-memory mock fallback when DB is unavailable or placeholder)
 const mockPool = createMockDb();
@@ -138,6 +152,48 @@ const BRANCH_INFO = {
 
 // UUID helper
 const uuidv4 = () => crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now();
+
+const STRICT_NUMBER_REGEX = /^-?\d+(\.\d+)?$/;
+const parseStrictNumber = (val, fieldName, { required = false, min = 0 } = {}) => {
+    if (val === undefined || val === null || val === '' || val === 'null') {
+        if (required) {
+            throw Object.assign(new Error(`${fieldName} wajib diisi`), { statusCode: 400 });
+        }
+        return null;
+    }
+    const str = typeof val === 'number' ? String(val) : String(val).trim();
+    if (!STRICT_NUMBER_REGEX.test(str)) {
+        throw Object.assign(new Error(`${fieldName} harus berupa angka valid`), { statusCode: 400 });
+    }
+    const num = Number(str);
+    if (!Number.isFinite(num)) {
+        throw Object.assign(new Error(`${fieldName} harus berupa angka valid`), { statusCode: 400 });
+    }
+    if (min !== null && num < min) {
+        throw Object.assign(new Error(`${fieldName} tidak boleh kurang dari ${min}`), { statusCode: 400 });
+    }
+    return num;
+};
+
+const validatePeriodInput = (period) => {
+    const clean = typeof period === 'string' ? period.trim() : '';
+    if (!clean || !/^[A-Za-z0-9-]{3,32}$/.test(clean)) {
+        throw Object.assign(new Error('Format period tidak valid'), { statusCode: 400 });
+    }
+    return clean;
+};
+
+const SQL_PERIOD_ORDER_BY = `COALESCE(
+    date,
+    STR_TO_DATE(period, '%d-%b-%Y'),
+    CASE
+      WHEN period = 'Dec-24' THEN '2024-12-31'
+      WHEN period = 'Oct-25' THEN '2025-10-31'
+      WHEN period = 'Nov-25' THEN '2025-11-30'
+      WHEN period = '31-Dec' THEN '2025-12-31'
+      ELSE '1970-01-01'
+    END
+  ) ASC`;
 
 const AUTH_COOKIE_NAME = 'dashmob_token';
 
@@ -785,14 +841,7 @@ app.get('/api/dpk', authenticateToken, async (req, res) => {
         const [rows] = await pool.execute(
             `SELECT * FROM dpk_data 
              WHERE branch_id = ?
-             ORDER BY 
-               CASE 
-                 WHEN period = 'Dec-24' THEN 1
-                 WHEN period = 'Oct-25' THEN 2
-                 WHEN period = 'Nov-25' THEN 3
-                 WHEN period = '31-Dec' THEN 4
-                 ELSE 5
-               END`,
+             ORDER BY ${SQL_PERIOD_ORDER_BY}`,
             [BRANCH_INFO.id]
         );
         
@@ -865,67 +914,44 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
             notes
         } = req.body;
         
-        // Validasi required fields
-        const requiredFields = ['period', 'dpk', 'tabungan', 'giro', 'deposito'];
-        for (const field of requiredFields) {
-            if (req.body[field] === undefined || req.body[field] === null || req.body[field] === '') {
-                return res.status(400).json({ 
-                    success: false, 
-                    error: `${field} wajib diisi` 
-                });
-            }
-        }
+        // Validasi period & required fields
+        const cleanPeriod = validatePeriodInput(period);
+        const tabunganValue = parseStrictNumber(tabungan, 'tabungan', { required: true, min: 0 });
+        const giroValue = parseStrictNumber(giro, 'giro', { required: true, min: 0 });
+        const depositoValue = parseStrictNumber(deposito, 'deposito', { required: true, min: 0 });
+        const hasDpk = dpk !== undefined && dpk !== null && dpk !== '' && dpk !== 'null';
+        const dpkValue = hasDpk
+            ? parseStrictNumber(dpk, 'dpk', { required: true, min: 0 })
+            : (tabunganValue + giroValue + depositoValue);
         
-        // Parse nilai numerik
-        const dpkValue = parseFloat(dpk);
-        const tabunganValue = parseFloat(tabungan);
-        const giroValue = parseFloat(giro);
-        const depositoValue = parseFloat(deposito);
-        
-        // Validasi numerik
-        if (isNaN(dpkValue) || dpkValue <= 0) {
+        if (dpkValue <= 0) {
             return res.status(400).json({ 
                 success: false, 
                 error: 'DPK harus berupa angka lebih dari 0' 
             });
         }
         
-        if (isNaN(tabunganValue)) {
-            return res.status(400).json({ 
-                success: false, 
-                error: 'Tabungan harus berupa angka' 
-            });
-        }
+        // Hitung CASA dan % CASA jika tidak dikirim (tetap dukung nilai 0)
+        const hasCasa = casa !== undefined && casa !== null && casa !== '' && casa !== 'null';
+        const casaValue = hasCasa
+            ? parseStrictNumber(casa, 'casa', { required: true, min: 0 })
+            : (tabunganValue + giroValue);
+        const hasCasaPct = casa_percentage !== undefined && casa_percentage !== null && casa_percentage !== '' && casa_percentage !== 'null';
+        const casaPercentageValue = hasCasaPct
+            ? parseStrictNumber(casa_percentage, 'casa_percentage', { required: true, min: 0 })
+            : (dpkValue > 0 ? ((casaValue / dpkValue) * 100) : 0);
         
-        if (isNaN(giroValue)) {
-            return res.status(400).json({ 
-                success: false, 
-                error: 'Giro harus berupa angka' 
-            });
-        }
+        // Parse target values (tetap simpan 0 jika dikirim 0, simpan null jika kosong)
+        const targetDpkValue = parseStrictNumber(target_dpk, 'target_dpk', { required: false, min: null });
+        const targetTabunganValue = parseStrictNumber(target_tabungan, 'target_tabungan', { required: false, min: null });
+        const targetGiroValue = parseStrictNumber(target_giro, 'target_giro', { required: false, min: null });
+        const targetDepositoValue = parseStrictNumber(target_deposito, 'target_deposito', { required: false, min: null });
+        const targetCasaValue = parseStrictNumber(target_casa, 'target_casa', { required: false, min: null });
         
-        if (isNaN(depositoValue)) {
-            return res.status(400).json({ 
-                success: false, 
-                error: 'Deposito harus berupa angka' 
-            });
-        }
-        
-        // Hitung CASA dan % CASA jika tidak dikirim
-        const casaValue = casa ? parseFloat(casa) : (tabunganValue + giroValue);
-        const casaPercentageValue = casa_percentage ? parseFloat(casa_percentage) : (dpkValue > 0 ? ((casaValue / dpkValue) * 100) : 0);
-        
-        // Parse target values
-        const targetDpkValue = target_dpk ? parseFloat(target_dpk) : null;
-        const targetTabunganValue = target_tabungan ? parseFloat(target_tabungan) : null;
-        const targetGiroValue = target_giro ? parseFloat(target_giro) : null;
-        const targetDepositoValue = target_deposito ? parseFloat(target_deposito) : null;
-        const targetCasaValue = target_casa ? parseFloat(target_casa) : null;
-        
-        // Parse tabungan khusus fields
-        const tabunganHajiValue = tabungan_haji ? parseFloat(tabungan_haji) : null;
-        const tabunganBisnisValue = tabungan_bisnis ? parseFloat(tabungan_bisnis) : null;
-        const tabunganEmasValue = tabungan_emas ? parseFloat(tabungan_emas) : null;
+        // Parse tabungan khusus fields (0 tetap valid, kosong -> null)
+        const tabunganHajiValue = parseStrictNumber(tabungan_haji, 'tabungan_haji', { required: false, min: 0 });
+        const tabunganBisnisValue = parseStrictNumber(tabungan_bisnis, 'tabungan_bisnis', { required: false, min: 0 });
+        const tabunganEmasValue = parseStrictNumber(tabungan_emas, 'tabungan_emas', { required: false, min: 0 });
         
         // Format date
         let formattedDate = null;
@@ -952,7 +978,7 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
         
         // Data untuk database
         const dpkData = {
-            period: period,
+            period: cleanPeriod,
             date: formattedDate,
             branch_id: BRANCH_INFO.id,
             branch_name: BRANCH_INFO.name,
@@ -978,7 +1004,7 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
         // Check if data already exists
         const [existing] = await pool.execute(
             'SELECT id FROM dpk_data WHERE period = ? AND branch_id = ?',
-            [period, BRANCH_INFO.id]
+            [cleanPeriod, BRANCH_INFO.id]
         );
         
         let message;
@@ -1032,7 +1058,7 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
                 dpkData.tabungan_emas,
                 dpkData.notes,
                 dpkData.created_by,
-                period,
+                cleanPeriod,
                 BRANCH_INFO.id
             ];
             
@@ -1107,9 +1133,10 @@ app.post('/api/dpk', authenticateToken, async (req, res) => {
         
     } catch (error) {
         console.error('Save DPK error:', error);
-        res.status(500).json({ 
+        const statusCode = error.statusCode || 500;
+        res.status(statusCode).json({ 
             success: false, 
-            error: 'Failed to save DPK data'
+            error: statusCode === 400 ? error.message : 'Failed to save DPK data'
         });
     }
 });
@@ -1181,22 +1208,7 @@ app.get('/api/pby', authenticateToken, async (req, res) => {
     const [rows] = await pool.execute(
       `SELECT * FROM pby_data 
        WHERE branch_id = ?
-       ORDER BY 
-         CASE 
-           WHEN period LIKE '%Dec%' THEN 1
-           WHEN period LIKE '%Jan%' THEN 2
-           WHEN period LIKE '%Feb%' THEN 3
-           WHEN period LIKE '%Mar%' THEN 4
-           WHEN period LIKE '%Apr%' THEN 5
-           WHEN period LIKE '%May%' THEN 6
-           WHEN period LIKE '%Jun%' THEN 7
-           WHEN period LIKE '%Jul%' THEN 8
-           WHEN period LIKE '%Aug%' THEN 9
-           WHEN period LIKE '%Sep%' THEN 10
-           WHEN period LIKE '%Oct%' THEN 11
-           WHEN period LIKE '%Nov%' THEN 12
-           ELSE 13
-         END DESC`,
+       ORDER BY ${SQL_PERIOD_ORDER_BY}`,
       [BRANCH_INFO.id]
     );
     
@@ -1282,22 +1294,10 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
       notes
     } = req.body;
     
-    const parseFloatOrNull = (val) => {
-      if (val === undefined || val === null || val === '' || val === 'null') return null;
-      const parsed = parseFloat(val);
-      return isNaN(parsed) ? null : parsed;
-    };
-    
-    const parseFloatRequired = (val, fieldName) => {
-      if (val === undefined || val === null || val === '' || val === 'null') {
-        throw new Error(`${fieldName} wajib diisi`);
-      }
-      const parsed = parseFloat(val);
-      if (isNaN(parsed)) {
-        throw new Error(`${fieldName} harus berupa angka`);
-      }
-      return parsed;
-    };
+    const cleanPeriod = validatePeriodInput(period);
+    const parseFloatOrNull = (val, fieldName = 'target') => parseStrictNumber(val, fieldName, { required: false, min: null });
+    const parseNonNegativeOrZero = (val, fieldName) => parseStrictNumber(val, fieldName, { required: false, min: 0 }) ?? 0;
+    const parseFloatRequired = (val, fieldName) => parseStrictNumber(val, fieldName, { required: true, min: 0 });
     
     const griyaValue = parseFloatRequired(griya, 'griya');
     const otoValue = parseFloatRequired(oto, 'oto');
@@ -1305,16 +1305,16 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     const pensiunValue = parseFloatRequired(pensiun, 'pensiun');
     const cicilEmasValue = parseFloatRequired(cicil_emas, 'cicil_emas');
     
-    const griyaCairValue = parseFloatOrNull(griya_cair) || 0;
-    const griyaRunoffValue = parseFloatOrNull(griya_runoff) || 0;
-    const otoCairValue = parseFloatOrNull(oto_cair) || 0;
-    const otoRunoffValue = parseFloatOrNull(oto_runoff) || 0;
-    const mitragunaCairValue = parseFloatOrNull(mitraguna_cair) || 0;
-    const mitragunaRunoffValue = parseFloatOrNull(mitraguna_runoff) || 0;
-    const pensiunCairValue = parseFloatOrNull(pensiun_cair) || 0;
-    const pensiunRunoffValue = parseFloatOrNull(pensiun_runoff) || 0;
-    const cicilEmasCairValue = parseFloatOrNull(cicil_emas_cair) || 0;
-    const cicilEmasRunoffValue = parseFloatOrNull(cicil_emas_runoff) || 0;
+    const griyaCairValue = parseNonNegativeOrZero(griya_cair, 'griya_cair');
+    const griyaRunoffValue = parseNonNegativeOrZero(griya_runoff, 'griya_runoff');
+    const otoCairValue = parseNonNegativeOrZero(oto_cair, 'oto_cair');
+    const otoRunoffValue = parseNonNegativeOrZero(oto_runoff, 'oto_runoff');
+    const mitragunaCairValue = parseNonNegativeOrZero(mitraguna_cair, 'mitraguna_cair');
+    const mitragunaRunoffValue = parseNonNegativeOrZero(mitraguna_runoff, 'mitraguna_runoff');
+    const pensiunCairValue = parseNonNegativeOrZero(pensiun_cair, 'pensiun_cair');
+    const pensiunRunoffValue = parseNonNegativeOrZero(pensiun_runoff, 'pensiun_runoff');
+    const cicilEmasCairValue = parseNonNegativeOrZero(cicil_emas_cair, 'cicil_emas_cair');
+    const cicilEmasRunoffValue = parseNonNegativeOrZero(cicil_emas_runoff, 'cicil_emas_runoff');
     
     const cfgValue = parseFloatRequired(cfg !== undefined ? cfg : (griyaValue + otoValue + mitragunaValue + pensiunValue), 'cfg');
     const pwgValue = parseFloatRequired(pwg !== undefined ? pwg : cicilEmasValue, 'pwg');
@@ -1327,14 +1327,14 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     const pbyCairValue = cfgCairValue + pwgCairValue;
     const pbyRunoffValue = cfgRunoffValue + pwgRunoffValue;
     
-    const targetGriyaValue = parseFloatOrNull(target_griya);
-    const targetOtoValue = parseFloatOrNull(target_oto);
-    const targetMitragunaValue = parseFloatOrNull(target_mitraguna);
-    const targetPensiunValue = parseFloatOrNull(target_pensiun);
-    const targetCicilEmasValue = parseFloatOrNull(target_cicil_emas);
-    const targetCFGValue = parseFloatOrNull(target_cfg);
-    const targetPWGValue = parseFloatOrNull(target_pwg);
-    const targetPBYValue = parseFloatOrNull(target_pby);
+    const targetGriyaValue = parseFloatOrNull(target_griya, 'target_griya');
+    const targetOtoValue = parseFloatOrNull(target_oto, 'target_oto');
+    const targetMitragunaValue = parseFloatOrNull(target_mitraguna, 'target_mitraguna');
+    const targetPensiunValue = parseFloatOrNull(target_pensiun, 'target_pensiun');
+    const targetCicilEmasValue = parseFloatOrNull(target_cicil_emas, 'target_cicil_emas');
+    const targetCFGValue = parseFloatOrNull(target_cfg, 'target_cfg');
+    const targetPWGValue = parseFloatOrNull(target_pwg, 'target_pwg');
+    const targetPBYValue = parseFloatOrNull(target_pby, 'target_pby');
     
     let formattedDate = null;
     if (date && date !== 'null') {
@@ -1360,7 +1360,7 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     
     const [existing] = await pool.execute(
       'SELECT id FROM pby_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     let message;
@@ -1401,7 +1401,7 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
         targetPensiunValue, targetCicilEmasValue,
         notes && notes !== 'null' ? notes : null,
         req.user.username || 'admin',
-        period, BRANCH_INFO.id
+        cleanPeriod, BRANCH_INFO.id
       ];
       
       await pool.execute(updateQuery, updateParams);
@@ -1431,7 +1431,7 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
       `;
       
       const insertParams = [
-        period, formattedDate,
+        cleanPeriod, formattedDate,
         BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area,
         griyaValue, griyaCairValue, griyaRunoffValue,
         otoValue, otoCairValue, otoRunoffValue,
@@ -1457,7 +1457,7 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     
     const [savedData] = await pool.execute(
       'SELECT * FROM pby_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     res.json({
@@ -1470,9 +1470,9 @@ app.post('/api/pby', authenticateToken, async (req, res) => {
     console.error('Save PBY error:', error.message);
     
     let errorMessage = 'Gagal menyimpan data PBY';
-    let statusCode = 500;
+    let statusCode = error.statusCode || 500;
     
-    if (error.message.includes('wajib diisi') || error.message.includes('harus berupa angka')) {
+    if (statusCode === 400 || error.message.includes('wajib diisi') || error.message.includes('harus berupa angka')) {
       statusCode = 400;
       errorMessage = error.message;
     } else if (error.code === 'ER_DUP_ENTRY') {
@@ -1557,18 +1557,33 @@ app.get('/api/profile', authenticateToken, async (req, res) => {
 // 20. UPDATE USER PROFILE
 app.patch('/api/users/profile', authenticateToken, async (req, res) => {
   try {
-    const { full_name, username } = req.body;
+    const cleanFullName = typeof req.body?.full_name === 'string' ? req.body.full_name.trim() : '';
+    const cleanUsername = typeof req.body?.username === 'string' ? req.body.username.trim() : '';
     
-    if (!full_name || !username) {
+    if (!cleanFullName || !cleanUsername) {
       return res.status(400).json({
         success: false,
         error: 'full_name dan username wajib diisi'
       });
     }
+
+    if (cleanFullName.length > 100) {
+      return res.status(400).json({
+        success: false,
+        error: 'Nama lengkap maksimal 100 karakter'
+      });
+    }
+
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(cleanUsername)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Username harus 3-50 karakter (huruf, angka, titik, garis bawah, atau tanda hubung)'
+      });
+    }
     
     const [existingUsers] = await pool.execute(
       'SELECT id FROM users WHERE username = ? AND id != ?',
-      [username, req.user.id]
+      [cleanUsername, req.user.id]
     );
     
     if (existingUsers.length > 0) {
@@ -1584,7 +1599,7 @@ app.patch('/api/users/profile', authenticateToken, async (req, res) => {
         username = ?, 
         updated_at = NOW() 
        WHERE id = ?`,
-      [full_name, username, req.user.id]
+      [cleanFullName, cleanUsername, req.user.id]
     );
     
     const [users] = await pool.execute(
@@ -1801,22 +1816,7 @@ app.get('/api/kol2', authenticateToken, async (req, res) => {
     const [rows] = await pool.execute(
       `SELECT * FROM kol2_data 
        WHERE branch_id = ?
-       ORDER BY 
-         CASE 
-           WHEN period LIKE '%Dec%' THEN 1
-           WHEN period LIKE '%Jan%' THEN 2
-           WHEN period LIKE '%Feb%' THEN 3
-           WHEN period LIKE '%Mar%' THEN 4
-           WHEN period LIKE '%Apr%' THEN 5
-           WHEN period LIKE '%May%' THEN 6
-           WHEN period LIKE '%Jun%' THEN 7
-           WHEN period LIKE '%Jul%' THEN 8
-           WHEN period LIKE '%Aug%' THEN 9
-           WHEN period LIKE '%Sep%' THEN 10
-           WHEN period LIKE '%Oct%' THEN 11
-           WHEN period LIKE '%Nov%' THEN 12
-           ELSE 13
-         END DESC`,
+       ORDER BY ${SQL_PERIOD_ORDER_BY}`,
       [BRANCH_INFO.id]
     );
     
@@ -1883,28 +1883,18 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
       notes
     } = req.body;
 
-    if (!period || !String(period).trim()) {
-      return res.status(400).json({
-        success: false,
-        error: 'period wajib diisi'
-      });
-    }
+    const cleanPeriod = validatePeriodInput(period);
+    const parseFloatOrZero = (val, fieldName) => parseStrictNumber(val, fieldName, { required: false, min: 0 }) ?? 0;
     
-    const parseFloatOrZero = (val) => {
-      if (val === undefined || val === null || val === '' || val === 'null') return 0;
-      const parsed = parseFloat(val);
-      return isNaN(parsed) ? 0 : parsed;
-    };
+    const griyaValue = parseFloatOrZero(griya, 'griya');
+    const otoValue = parseFloatOrZero(oto, 'oto');
+    const mitragunaValue = parseFloatOrZero(mitraguna, 'mitraguna');
+    const pensiunValue = parseFloatOrZero(pensiun, 'pensiun');
+    const cicilEmasValue = parseFloatOrZero(cicil_emas, 'cicil_emas');
     
-    const griyaValue = parseFloatOrZero(griya);
-    const otoValue = parseFloatOrZero(oto);
-    const mitragunaValue = parseFloatOrZero(mitraguna);
-    const pensiunValue = parseFloatOrZero(pensiun);
-    const cicilEmasValue = parseFloatOrZero(cicil_emas);
-    
-    const cfgValue = parseFloatOrZero(cfg !== undefined ? cfg : (griyaValue + otoValue + mitragunaValue + pensiunValue));
-    const pwgValue = parseFloatOrZero(pwg !== undefined ? pwg : cicilEmasValue);
-    const kol2Value = parseFloatOrZero(kol2 !== undefined ? kol2 : (cfgValue + pwgValue));
+    const cfgValue = parseFloatOrZero(cfg !== undefined ? cfg : (griyaValue + otoValue + mitragunaValue + pensiunValue), 'cfg');
+    const pwgValue = parseFloatOrZero(pwg !== undefined ? pwg : cicilEmasValue, 'pwg');
+    const kol2Value = parseFloatOrZero(kol2 !== undefined ? kol2 : (cfgValue + pwgValue), 'kol2');
     
     let formattedDate = null;
     if (date && date !== 'null') {
@@ -1930,7 +1920,7 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     
     const [existing] = await pool.execute(
       'SELECT id FROM kol2_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     let message;
@@ -1966,7 +1956,7 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
         kol2Value,
         notes && notes !== 'null' ? notes : null,
         req.user.username || 'admin',
-        period,
+        cleanPeriod,
         BRANCH_INFO.id
       ];
       
@@ -1997,7 +1987,7 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
       `;
       
       const params = [
-        period, 
+        cleanPeriod, 
         formattedDate,
         BRANCH_INFO.id, 
         BRANCH_INFO.name, 
@@ -2022,7 +2012,7 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     
     const [savedData] = await pool.execute(
       'SELECT * FROM kol2_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     res.json({
@@ -2035,9 +2025,11 @@ app.post('/api/kol2', authenticateToken, async (req, res) => {
     console.error('Save KOL2 error:', error.message);
     
     let errorMessage = 'Gagal menyimpan data KOL2';
-    let statusCode = 500;
+    let statusCode = error.statusCode || 500;
     
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (statusCode === 400) {
+      errorMessage = error.message;
+    } else if (error.code === 'ER_DUP_ENTRY') {
       statusCode = 409;
       errorMessage = 'Data untuk periode ini sudah ada';
     }
@@ -2088,22 +2080,7 @@ app.get('/api/npf', authenticateToken, async (req, res) => {
     const [rows] = await pool.execute(
       `SELECT * FROM npf_data 
        WHERE branch_id = ?
-       ORDER BY 
-         CASE 
-           WHEN period LIKE '%Dec%' THEN 1
-           WHEN period LIKE '%Jan%' THEN 2
-           WHEN period LIKE '%Feb%' THEN 3
-           WHEN period LIKE '%Mar%' THEN 4
-           WHEN period LIKE '%Apr%' THEN 5
-           WHEN period LIKE '%May%' THEN 6
-           WHEN period LIKE '%Jun%' THEN 7
-           WHEN period LIKE '%Jul%' THEN 8
-           WHEN period LIKE '%Aug%' THEN 9
-           WHEN period LIKE '%Sep%' THEN 10
-           WHEN period LIKE '%Oct%' THEN 11
-           WHEN period LIKE '%Nov%' THEN 12
-           ELSE 13
-         END DESC`,
+       ORDER BY ${SQL_PERIOD_ORDER_BY}`,
       [BRANCH_INFO.id]
     );
     
@@ -2170,28 +2147,18 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
       notes
     } = req.body;
 
-    if (!period || !String(period).trim()) {
-      return res.status(400).json({
-        success: false,
-        error: 'period wajib diisi'
-      });
-    }
+    const cleanPeriod = validatePeriodInput(period);
+    const parseFloatOrZero = (val, fieldName) => parseStrictNumber(val, fieldName, { required: false, min: 0 }) ?? 0;
     
-    const parseFloatOrZero = (val) => {
-      if (val === undefined || val === null || val === '' || val === 'null') return 0;
-      const parsed = parseFloat(val);
-      return isNaN(parsed) ? 0 : parsed;
-    };
+    const griyaValue = parseFloatOrZero(griya, 'griya');
+    const otoValue = parseFloatOrZero(oto, 'oto');
+    const mitragunaValue = parseFloatOrZero(mitraguna, 'mitraguna');
+    const pensiunValue = parseFloatOrZero(pensiun, 'pensiun');
+    const cicilEmasValue = parseFloatOrZero(cicil_emas, 'cicil_emas');
     
-    const griyaValue = parseFloatOrZero(griya);
-    const otoValue = parseFloatOrZero(oto);
-    const mitragunaValue = parseFloatOrZero(mitraguna);
-    const pensiunValue = parseFloatOrZero(pensiun);
-    const cicilEmasValue = parseFloatOrZero(cicil_emas);
-    
-    const cfgValue = parseFloatOrZero(cfg !== undefined ? cfg : (griyaValue + otoValue + mitragunaValue + pensiunValue));
-    const pwgValue = parseFloatOrZero(pwg !== undefined ? pwg : cicilEmasValue);
-    const npfValue = parseFloatOrZero(npf !== undefined ? npf : (cfgValue + pwgValue));
+    const cfgValue = parseFloatOrZero(cfg !== undefined ? cfg : (griyaValue + otoValue + mitragunaValue + pensiunValue), 'cfg');
+    const pwgValue = parseFloatOrZero(pwg !== undefined ? pwg : cicilEmasValue, 'pwg');
+    const npfValue = parseFloatOrZero(npf !== undefined ? npf : (cfgValue + pwgValue), 'npf');
     
     let formattedDate = null;
     if (date && date !== 'null') {
@@ -2217,7 +2184,7 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     
     const [existing] = await pool.execute(
       'SELECT id FROM npf_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     let message;
@@ -2253,7 +2220,7 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
         npfValue,
         notes && notes !== 'null' ? notes : null,
         req.user.username || 'admin',
-        period,
+        cleanPeriod,
         BRANCH_INFO.id
       ];
       
@@ -2284,7 +2251,7 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
       `;
       
       const params = [
-        period, 
+        cleanPeriod, 
         formattedDate,
         BRANCH_INFO.id, 
         BRANCH_INFO.name, 
@@ -2309,7 +2276,7 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     
     const [savedData] = await pool.execute(
       'SELECT * FROM npf_data WHERE period = ? AND branch_id = ?',
-      [period, BRANCH_INFO.id]
+      [cleanPeriod, BRANCH_INFO.id]
     );
     
     res.json({
@@ -2322,9 +2289,11 @@ app.post('/api/npf', authenticateToken, async (req, res) => {
     console.error('Save NPF error:', error.message);
     
     let errorMessage = 'Gagal menyimpan data NPF';
-    let statusCode = 500;
+    let statusCode = error.statusCode || 500;
     
-    if (error.code === 'ER_DUP_ENTRY') {
+    if (statusCode === 400) {
+      errorMessage = error.message;
+    } else if (error.code === 'ER_DUP_ENTRY') {
       statusCode = 409;
       errorMessage = 'Data untuk periode ini sudah ada';
     }
@@ -2375,22 +2344,7 @@ app.get('/api/tabungan', authenticateToken, async (req, res) => {
         const [rows] = await pool.execute(
             `SELECT * FROM tabungan_data 
              WHERE branch_id = ?
-             ORDER BY 
-               CASE 
-                 WHEN period LIKE '%Dec%' THEN 1
-                 WHEN period LIKE '%Jan%' THEN 2
-                 WHEN period LIKE '%Feb%' THEN 3
-                 WHEN period LIKE '%Mar%' THEN 4
-                 WHEN period LIKE '%Apr%' THEN 5
-                 WHEN period LIKE '%May%' THEN 6
-                 WHEN period LIKE '%Jun%' THEN 7
-                 WHEN period LIKE '%Jul%' THEN 8
-                 WHEN period LIKE '%Aug%' THEN 9
-                 WHEN period LIKE '%Sep%' THEN 10
-                 WHEN period LIKE '%Oct%' THEN 11
-                 WHEN period LIKE '%Nov%' THEN 12
-                 ELSE 13
-               END DESC`,
+             ORDER BY ${SQL_PERIOD_ORDER_BY}`,
             [BRANCH_INFO.id]
         );
         
@@ -2453,31 +2407,10 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
             notes
         } = req.body;
         
-        // Validasi required fields
-        const requiredFields = ['period', 'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas'];
-        for (const field of requiredFields) {
-            if (req.body[field] === undefined || req.body[field] === null || req.body[field] === '') {
-                return res.status(400).json({ 
-                    success: false, 
-                    error: `${field} wajib diisi` 
-                });
-            }
-        }
-        
-        const parseFloatOrZero = (val, fieldName) => {
-            if (val === undefined || val === null || val === '' || val === 'null') {
-                return 0;
-            }
-            const parsed = parseFloat(val);
-            if (isNaN(parsed)) {
-                throw new Error(`${fieldName} harus berupa angka`);
-            }
-            return parsed;
-        };
-        
-        const tabunganHajiValue = parseFloatOrZero(tabungan_haji, 'Tabungan Haji');
-        const tabunganBisnisValue = parseFloatOrZero(tabungan_bisnis, 'Tabungan Bisnis');
-        const tabunganEmasValue = parseFloatOrZero(tabungan_emas, 'Tabungan Emas');
+        const cleanPeriod = validatePeriodInput(period);
+        const tabunganHajiValue = parseStrictNumber(tabungan_haji, 'Tabungan Haji', { required: true, min: 0 });
+        const tabunganBisnisValue = parseStrictNumber(tabungan_bisnis, 'Tabungan Bisnis', { required: true, min: 0 });
+        const tabunganEmasValue = parseStrictNumber(tabungan_emas, 'Tabungan Emas', { required: true, min: 0 });
         
         let formattedDate = null;
         if (date && date !== 'null') {
@@ -2502,7 +2435,7 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
         }
         
         const tabunganData = {
-            period: period,
+            period: cleanPeriod,
             date: formattedDate,
             branch_id: BRANCH_INFO.id,
             branch_name: BRANCH_INFO.name,
@@ -2516,7 +2449,7 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
         
         const [existing] = await pool.execute(
             'SELECT id FROM tabungan_data WHERE period = ? AND branch_id = ?',
-            [period, BRANCH_INFO.id]
+            [cleanPeriod, BRANCH_INFO.id]
         );
         
         let message;
@@ -2541,7 +2474,7 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
                 tabunganData.tabungan_emas,
                 tabunganData.notes,
                 tabunganData.created_by,
-                period,
+                cleanPeriod,
                 BRANCH_INFO.id
             ];
             
@@ -2587,7 +2520,7 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
         
         const [savedData] = await pool.execute(
             'SELECT * FROM tabungan_data WHERE period = ? AND branch_id = ?',
-            [period, BRANCH_INFO.id]
+            [cleanPeriod, BRANCH_INFO.id]
         );
         
         res.json({
@@ -2600,9 +2533,9 @@ app.post('/api/tabungan', authenticateToken, async (req, res) => {
         console.error('Save Tabungan error:', error);
         
         let errorMessage = 'Gagal menyimpan data Tabungan';
-        let statusCode = 500;
+        let statusCode = error.statusCode || 500;
         
-        if (error.message.includes('harus berupa angka')) {
+        if (statusCode === 400 || error.message.includes('harus berupa angka')) {
             statusCode = 400;
             errorMessage = error.message;
         } else if (error.code === 'ER_DUP_ENTRY') {
@@ -2661,10 +2594,19 @@ app.post('/api/activity-logs', authenticateToken, async (req, res) => {
             details
         } = req.body;
 
-        if (!action || !String(action).trim()) {
+        const cleanAction = typeof action === 'string' ? action.trim() : '';
+        if (!cleanAction || cleanAction.length > 100) {
+            return res.status(400).json({ 
+                success: false, 
+                error: 'Action wajib diisi (maksimal 100 karakter)' 
+            });
+        }
+
+        const safeStatus = String(status).toLowerCase();
+        if (!['success', 'failed'].includes(safeStatus)) {
             return res.status(400).json({
                 success: false,
-                error: 'Action wajib diisi'
+                error: 'Status tidak valid'
             });
         }
         
@@ -2675,12 +2617,12 @@ app.post('/api/activity-logs', authenticateToken, async (req, res) => {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 uuidv4(),
-                String(action).trim(),
+                cleanAction,
                 req.user.username,
                 req.user.name,
                 userAgent,
                 device_type || (userAgent.includes('Mobile') ? 'Mobile' : 'Desktop'),
-                status,
+                safeStatus,
                 details ? JSON.stringify(details) : null
             ]
         );
@@ -2695,6 +2637,347 @@ app.post('/api/activity-logs', authenticateToken, async (req, res) => {
         res.status(500).json({ 
             success: false, 
             error: 'Failed to create activity log' 
+        });
+    }
+});
+
+// ============ PDF IMPORT, RESET & BATCH SAVE ============
+
+app.post('/api/import-pdf/parse', authenticateToken, async (req, res) => {
+    try {
+        const { fileBase64, fileName } = req.body || {};
+        if (!fileBase64 || typeof fileBase64 !== 'string') {
+            return res.status(400).json({
+                success: false,
+                error: 'File PDF tidak ditemukan dalam permintaan'
+            });
+        }
+
+        const cleanBase64 = fileBase64.replace(/^data:application\/pdf;base64,/i, '').trim();
+        const pdfBuffer = Buffer.from(cleanBase64, 'base64');
+        if (!pdfBuffer.length || pdfBuffer.length > 10 * 1024 * 1024) {
+            return res.status(400).json({
+                success: false,
+                error: 'Ukuran file PDF tidak valid (maksimal 10 MB)'
+            });
+        }
+
+        const parsed = await parseDashboardPdfBuffer(pdfBuffer);
+        await logDataActivity('parse_pdf', req);
+
+        return res.json({
+            success: true,
+            fileName: typeof fileName === 'string' ? fileName.slice(0, 120) : 'report.pdf',
+            data: parsed
+        });
+    } catch (error) {
+        console.error('PDF parse error:', error.message);
+        const statusCode = error.statusCode || 400;
+        return res.status(statusCode).json({
+            success: false,
+            error: statusCode === 400 ? error.message : 'Gagal membaca file PDF'
+        });
+    }
+});
+
+app.delete('/api/data/reset', authenticateToken, async (req, res) => {
+    try {
+        const tables = ['dpk_data', 'tabungan_data', 'pby_data', 'kol2_data', 'npf_data'];
+        for (const table of tables) {
+            await pool.execute(`DELETE FROM ${table} WHERE branch_id = ?`, [BRANCH_INFO.id]);
+        }
+        await logDataActivity('reset_all_data', req);
+        return res.json({
+            success: true,
+            message: 'Seluruh data laporan cabang berhasil dihapus'
+        });
+    } catch (error) {
+        console.error('Reset all data error:', error);
+        return res.status(500).json({
+            success: false,
+            error: 'Gagal menghapus data laporan'
+        });
+    }
+});
+
+app.post('/api/data/batch-save', authenticateToken, async (req, res) => {
+    try {
+        const {
+            replaceAll = false,
+            dpkRecords = [],
+            pbyRecords = [],
+            kol2Records = [],
+            npfRecords = []
+        } = req.body || {};
+
+        if (![dpkRecords, pbyRecords, kol2Records, npfRecords].every(Array.isArray)) {
+            return res.status(400).json({
+                success: false,
+                error: 'Format batch data tidak valid'
+            });
+        }
+        if (
+            dpkRecords.length > 24 ||
+            pbyRecords.length > 24 ||
+            kol2Records.length > 24 ||
+            npfRecords.length > 24
+        ) {
+            return res.status(400).json({
+                success: false,
+                error: 'Jumlah periode melebihi batas maksimal dalam satu batch'
+            });
+        }
+
+        const resolveIsoDate = (rawDate, periodStr) => {
+            if (rawDate && typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+                return rawDate;
+            }
+            return toIsoDate(periodStr) || null;
+        };
+
+        // 1. Validate all records first before mutating database
+        const validatedDpk = dpkRecords.map((item) => {
+            const period = validatePeriodInput(item.period);
+            const tabungan = parseStrictNumber(item.tabungan ?? 0, 'tabungan', { required: true, min: 0 });
+            const giro = parseStrictNumber(item.giro ?? 0, 'giro', { required: true, min: 0 });
+            const deposito = parseStrictNumber(item.deposito ?? 0, 'deposito', { required: true, min: 0 });
+            const hasDpk = item.dpk !== undefined && item.dpk !== null && item.dpk !== '';
+            const dpk = hasDpk ? parseStrictNumber(item.dpk, 'dpk', { required: true, min: 0 }) : (tabungan + giro + deposito);
+            const hasCasa = item.casa !== undefined && item.casa !== null && item.casa !== '';
+            const casa = hasCasa ? parseStrictNumber(item.casa, 'casa', { required: true, min: 0 }) : (tabungan + giro);
+            const hasCasaPct = item.casa_percentage !== undefined && item.casa_percentage !== null && item.casa_percentage !== '';
+            const casa_percentage = hasCasaPct
+                ? parseStrictNumber(item.casa_percentage, 'casa_percentage', { required: true, min: 0 })
+                : (dpk > 0 ? Math.round(((casa / dpk) * 100) * 100) / 100 : 0);
+
+            return {
+                period,
+                date: resolveIsoDate(item.date, period),
+                dpk,
+                tabungan,
+                giro,
+                deposito,
+                casa,
+                casa_percentage,
+                target_dpk: parseStrictNumber(item.target_dpk, 'target_dpk', { required: false, min: null }),
+                target_tabungan: parseStrictNumber(item.target_tabungan, 'target_tabungan', { required: false, min: null }),
+                target_giro: parseStrictNumber(item.target_giro, 'target_giro', { required: false, min: null }),
+                target_deposito: parseStrictNumber(item.target_deposito, 'target_deposito', { required: false, min: null }),
+                target_casa: parseStrictNumber(item.target_casa, 'target_casa', { required: false, min: null }),
+                tabungan_haji: parseStrictNumber(item.tabungan_haji, 'tabungan_haji', { required: false, min: 0 }) ?? 0,
+                tabungan_bisnis: parseStrictNumber(item.tabungan_bisnis, 'tabungan_bisnis', { required: false, min: 0 }) ?? 0,
+                tabungan_emas: parseStrictNumber(item.tabungan_emas, 'tabungan_emas', { required: false, min: 0 }) ?? 0,
+                notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim().slice(0, 250) : null,
+            };
+        });
+
+        const validatedPby = pbyRecords.map((item) => {
+            const period = validatePeriodInput(item.period);
+            const numOrZero = (v, name) => parseStrictNumber(v, name, { required: false, min: 0 }) ?? 0;
+            const griya = numOrZero(item.griya, 'griya');
+            const oto = numOrZero(item.oto, 'oto');
+            const mitraguna = numOrZero(item.mitraguna, 'mitraguna');
+            const pensiun = numOrZero(item.pensiun, 'pensiun');
+            const cicil_emas = numOrZero(item.cicil_emas, 'cicil_emas');
+            const cfg = item.cfg !== undefined && item.cfg !== null && item.cfg !== ''
+                ? parseStrictNumber(item.cfg, 'cfg', { required: true, min: 0 })
+                : (griya + oto + mitraguna + pensiun);
+            const pwg = item.pwg !== undefined && item.pwg !== null && item.pwg !== ''
+                ? parseStrictNumber(item.pwg, 'pwg', { required: true, min: 0 })
+                : cicil_emas;
+            const pby = item.pby !== undefined && item.pby !== null && item.pby !== ''
+                ? parseStrictNumber(item.pby, 'pby', { required: true, min: 0 })
+                : (cfg + pwg);
+
+            const griya_cair = numOrZero(item.griya_cair, 'griya_cair');
+            const griya_runoff = numOrZero(item.griya_runoff, 'griya_runoff');
+            const oto_cair = numOrZero(item.oto_cair, 'oto_cair');
+            const oto_runoff = numOrZero(item.oto_runoff, 'oto_runoff');
+            const mitraguna_cair = numOrZero(item.mitraguna_cair, 'mitraguna_cair');
+            const mitraguna_runoff = numOrZero(item.mitraguna_runoff, 'mitraguna_runoff');
+            const pensiun_cair = numOrZero(item.pensiun_cair, 'pensiun_cair');
+            const pensiun_runoff = numOrZero(item.pensiun_runoff, 'pensiun_runoff');
+            const cicil_emas_cair = numOrZero(item.cicil_emas_cair, 'cicil_emas_cair');
+            const cicil_emas_runoff = numOrZero(item.cicil_emas_runoff, 'cicil_emas_runoff');
+
+            const cfg_cair = item.cfg_cair !== undefined && item.cfg_cair !== null && item.cfg_cair !== ''
+                ? parseStrictNumber(item.cfg_cair, 'cfg_cair', { required: true, min: 0 })
+                : (griya_cair + oto_cair + mitraguna_cair + pensiun_cair);
+            const cfg_runoff = item.cfg_runoff !== undefined && item.cfg_runoff !== null && item.cfg_runoff !== ''
+                ? parseStrictNumber(item.cfg_runoff, 'cfg_runoff', { required: true, min: 0 })
+                : (griya_runoff + oto_runoff + mitraguna_runoff + pensiun_runoff);
+            const pwg_cair = item.pwg_cair !== undefined && item.pwg_cair !== null && item.pwg_cair !== ''
+                ? parseStrictNumber(item.pwg_cair, 'pwg_cair', { required: true, min: 0 })
+                : cicil_emas_cair;
+            const pwg_runoff = item.pwg_runoff !== undefined && item.pwg_runoff !== null && item.pwg_runoff !== ''
+                ? parseStrictNumber(item.pwg_runoff, 'pwg_runoff', { required: true, min: 0 })
+                : cicil_emas_runoff;
+            const pby_cair = item.pby_cair !== undefined && item.pby_cair !== null && item.pby_cair !== ''
+                ? parseStrictNumber(item.pby_cair, 'pby_cair', { required: true, min: 0 })
+                : (cfg_cair + pwg_cair);
+            const pby_runoff = item.pby_runoff !== undefined && item.pby_runoff !== null && item.pby_runoff !== ''
+                ? parseStrictNumber(item.pby_runoff, 'pby_runoff', { required: true, min: 0 })
+                : (cfg_runoff + pwg_runoff);
+
+            return {
+                period,
+                date: resolveIsoDate(item.date, period),
+                griya, griya_cair, griya_runoff,
+                oto, oto_cair, oto_runoff,
+                mitraguna, mitraguna_cair, mitraguna_runoff,
+                pensiun, pensiun_cair, pensiun_runoff,
+                cicil_emas, cicil_emas_cair, cicil_emas_runoff,
+                cfg, pwg, pby,
+                cfg_cair, cfg_runoff,
+                pwg_cair, pwg_runoff,
+                pby_cair, pby_runoff,
+                target_cfg: parseStrictNumber(item.target_cfg, 'target_cfg', { required: false, min: null }),
+                target_pwg: parseStrictNumber(item.target_pwg, 'target_pwg', { required: false, min: null }),
+                target_pby: parseStrictNumber(item.target_pby, 'target_pby', { required: false, min: null }),
+                target_griya: parseStrictNumber(item.target_griya, 'target_griya', { required: false, min: null }),
+                target_oto: parseStrictNumber(item.target_oto, 'target_oto', { required: false, min: null }),
+                target_mitraguna: parseStrictNumber(item.target_mitraguna, 'target_mitraguna', { required: false, min: null }),
+                target_pensiun: parseStrictNumber(item.target_pensiun, 'target_pensiun', { required: false, min: null }),
+                target_cicil_emas: parseStrictNumber(item.target_cicil_emas, 'target_cicil_emas', { required: false, min: null }),
+                notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim().slice(0, 250) : null,
+            };
+        });
+
+        const validateCreditRisk = (item, totalField) => {
+            const period = validatePeriodInput(item.period);
+            const numOrZero = (v, name) => parseStrictNumber(v, name, { required: false, min: 0 }) ?? 0;
+            const griya = numOrZero(item.griya, 'griya');
+            const oto = numOrZero(item.oto, 'oto');
+            const mitraguna = numOrZero(item.mitraguna, 'mitraguna');
+            const pensiun = numOrZero(item.pensiun, 'pensiun');
+            const cicil_emas = numOrZero(item.cicil_emas, 'cicil_emas');
+            const cfg = item.cfg !== undefined && item.cfg !== null && item.cfg !== ''
+                ? parseStrictNumber(item.cfg, 'cfg', { required: true, min: 0 })
+                : (griya + oto + mitraguna + pensiun);
+            const pwg = item.pwg !== undefined && item.pwg !== null && item.pwg !== ''
+                ? parseStrictNumber(item.pwg, 'pwg', { required: true, min: 0 })
+                : cicil_emas;
+            const total = item[totalField] !== undefined && item[totalField] !== null && item[totalField] !== ''
+                ? parseStrictNumber(item[totalField], totalField, { required: true, min: 0 })
+                : (cfg + pwg);
+
+            return {
+                period,
+                date: resolveIsoDate(item.date, period),
+                griya, oto, mitraguna, pensiun, cicil_emas,
+                cfg, pwg,
+                [totalField]: total,
+                notes: typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim().slice(0, 250) : null,
+            };
+        };
+
+        const validatedKol2 = kol2Records.map((item) => validateCreditRisk(item, 'kol2'));
+        const validatedNpf = npfRecords.map((item) => validateCreditRisk(item, 'npf'));
+
+        // 2. Clear previous data if replaceAll
+        if (replaceAll) {
+            const tables = ['dpk_data', 'tabungan_data', 'pby_data', 'kol2_data', 'npf_data'];
+            for (const table of tables) {
+                await pool.execute(`DELETE FROM ${table} WHERE branch_id = ?`, [BRANCH_INFO.id]);
+            }
+        }
+
+        const actor = req.user.username || 'admin';
+
+        // 3. Upsert DPK + Tabungan
+        for (const r of validatedDpk) {
+            const [existing] = await pool.execute('SELECT id FROM dpk_data WHERE period = ? AND branch_id = ?', [r.period, BRANCH_INFO.id]);
+            if (existing.length > 0) {
+                await pool.execute(
+                    `UPDATE dpk_data SET date=?, dpk=?, tabungan=?, giro=?, deposito=?, casa=?, casa_percentage=?, target_dpk=?, target_tabungan=?, target_giro=?, target_deposito=?, target_casa=?, tabungan_haji=?, tabungan_bisnis=?, tabungan_emas=?, notes=?, updated_at=CURRENT_TIMESTAMP, created_by=? WHERE period=? AND branch_id=?`,
+                    [r.date, r.dpk, r.tabungan, r.giro, r.deposito, r.casa, r.casa_percentage, r.target_dpk, r.target_tabungan, r.target_giro, r.target_deposito, r.target_casa, r.tabungan_haji, r.tabungan_bisnis, r.tabungan_emas, r.notes, actor, r.period, BRANCH_INFO.id]
+                );
+            } else {
+                await pool.execute(
+                    `INSERT INTO dpk_data (period, date, branch_id, branch_name, area, dpk, tabungan, giro, deposito, casa, casa_percentage, target_dpk, target_tabungan, target_giro, target_deposito, target_casa, tabungan_haji, tabungan_bisnis, tabungan_emas, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [r.period, r.date, BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area, r.dpk, r.tabungan, r.giro, r.deposito, r.casa, r.casa_percentage, r.target_dpk, r.target_tabungan, r.target_giro, r.target_deposito, r.target_casa, r.tabungan_haji, r.tabungan_bisnis, r.tabungan_emas, r.notes, actor]
+                );
+            }
+
+            const [existingTab] = await pool.execute('SELECT id FROM tabungan_data WHERE period = ? AND branch_id = ?', [r.period, BRANCH_INFO.id]);
+            if (existingTab.length > 0) {
+                await pool.execute(
+                    `UPDATE tabungan_data SET date=?, tabungan_haji=?, tabungan_bisnis=?, tabungan_emas=?, notes=?, updated_at=CURRENT_TIMESTAMP, created_by=? WHERE period=? AND branch_id=?`,
+                    [r.date, r.tabungan_haji, r.tabungan_bisnis, r.tabungan_emas, r.notes, actor, r.period, BRANCH_INFO.id]
+                );
+            } else {
+                await pool.execute(
+                    `INSERT INTO tabungan_data (period, date, branch_id, branch_name, area, tabungan_haji, tabungan_bisnis, tabungan_emas, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [r.period, r.date, BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area, r.tabungan_haji, r.tabungan_bisnis, r.tabungan_emas, r.notes, actor]
+                );
+            }
+        }
+
+        // 4. Upsert PBY
+        for (const r of validatedPby) {
+            const [existing] = await pool.execute('SELECT id FROM pby_data WHERE period = ? AND branch_id = ?', [r.period, BRANCH_INFO.id]);
+            if (existing.length > 0) {
+                await pool.execute(
+                    `UPDATE pby_data SET date=?, griya=?, griya_cair=?, griya_runoff=?, oto=?, oto_cair=?, oto_runoff=?, mitraguna=?, mitraguna_cair=?, mitraguna_runoff=?, pensiun=?, pensiun_cair=?, pensiun_runoff=?, cicil_emas=?, cicil_emas_cair=?, cicil_emas_runoff=?, cfg=?, pwg=?, pby=?, cfg_cair=?, cfg_runoff=?, pwg_cair=?, pwg_runoff=?, pby_cair=?, pby_runoff=?, target_cfg=?, target_pwg=?, target_pby=?, target_griya=?, target_oto=?, target_mitraguna=?, target_pensiun=?, target_cicil_emas=?, notes=?, updated_at=CURRENT_TIMESTAMP, created_by=? WHERE period=? AND branch_id=?`,
+                    [r.date, r.griya, r.griya_cair, r.griya_runoff, r.oto, r.oto_cair, r.oto_runoff, r.mitraguna, r.mitraguna_cair, r.mitraguna_runoff, r.pensiun, r.pensiun_cair, r.pensiun_runoff, r.cicil_emas, r.cicil_emas_cair, r.cicil_emas_runoff, r.cfg, r.pwg, r.pby, r.cfg_cair, r.cfg_runoff, r.pwg_cair, r.pwg_runoff, r.pby_cair, r.pby_runoff, r.target_cfg, r.target_pwg, r.target_pby, r.target_griya, r.target_oto, r.target_mitraguna, r.target_pensiun, r.target_cicil_emas, r.notes, actor, r.period, BRANCH_INFO.id]
+                );
+            } else {
+                await pool.execute(
+                    `INSERT INTO pby_data (period, date, branch_id, branch_name, area, griya, griya_cair, griya_runoff, oto, oto_cair, oto_runoff, mitraguna, mitraguna_cair, mitraguna_runoff, pensiun, pensiun_cair, pensiun_runoff, cicil_emas, cicil_emas_cair, cicil_emas_runoff, cfg, pwg, pby, cfg_cair, cfg_runoff, pwg_cair, pwg_runoff, pby_cair, pby_runoff, target_cfg, target_pwg, target_pby, target_griya, target_oto, target_mitraguna, target_pensiun, target_cicil_emas, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [r.period, r.date, BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area, r.griya, r.griya_cair, r.griya_runoff, r.oto, r.oto_cair, r.oto_runoff, r.mitraguna, r.mitraguna_cair, r.mitraguna_runoff, r.pensiun, r.pensiun_cair, r.pensiun_runoff, r.cicil_emas, r.cicil_emas_cair, r.cicil_emas_runoff, r.cfg, r.pwg, r.pby, r.cfg_cair, r.cfg_runoff, r.pwg_cair, r.pwg_runoff, r.pby_cair, r.pby_runoff, r.target_cfg, r.target_pwg, r.target_pby, r.target_griya, r.target_oto, r.target_mitraguna, r.target_pensiun, r.target_cicil_emas, r.notes, actor]
+                );
+            }
+        }
+
+        // 5. Upsert KOL2
+        for (const r of validatedKol2) {
+            const [existing] = await pool.execute('SELECT id FROM kol2_data WHERE period = ? AND branch_id = ?', [r.period, BRANCH_INFO.id]);
+            if (existing.length > 0) {
+                await pool.execute(
+                    `UPDATE kol2_data SET date=?, griya=?, oto=?, mitraguna=?, pensiun=?, cicil_emas=?, cfg=?, pwg=?, kol2=?, notes=?, updated_at=CURRENT_TIMESTAMP, created_by=? WHERE period=? AND branch_id=?`,
+                    [r.date, r.griya, r.oto, r.mitraguna, r.pensiun, r.cicil_emas, r.cfg, r.pwg, r.kol2, r.notes, actor, r.period, BRANCH_INFO.id]
+                );
+            } else {
+                await pool.execute(
+                    `INSERT INTO kol2_data (period, date, branch_id, branch_name, area, griya, oto, mitraguna, pensiun, cicil_emas, cfg, pwg, kol2, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [r.period, r.date, BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area, r.griya, r.oto, r.mitraguna, r.pensiun, r.cicil_emas, r.cfg, r.pwg, r.kol2, r.notes, actor]
+                );
+            }
+        }
+
+        // 6. Upsert NPF
+        for (const r of validatedNpf) {
+            const [existing] = await pool.execute('SELECT id FROM npf_data WHERE period = ? AND branch_id = ?', [r.period, BRANCH_INFO.id]);
+            if (existing.length > 0) {
+                await pool.execute(
+                    `UPDATE npf_data SET date=?, griya=?, oto=?, mitraguna=?, pensiun=?, cicil_emas=?, cfg=?, pwg=?, npf=?, notes=?, updated_at=CURRENT_TIMESTAMP, created_by=? WHERE period=? AND branch_id=?`,
+                    [r.date, r.griya, r.oto, r.mitraguna, r.pensiun, r.cicil_emas, r.cfg, r.pwg, r.npf, r.notes, actor, r.period, BRANCH_INFO.id]
+                );
+            } else {
+                await pool.execute(
+                    `INSERT INTO npf_data (period, date, branch_id, branch_name, area, griya, oto, mitraguna, pensiun, cicil_emas, cfg, pwg, npf, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [r.period, r.date, BRANCH_INFO.id, BRANCH_INFO.name, BRANCH_INFO.area, r.griya, r.oto, r.mitraguna, r.pensiun, r.cicil_emas, r.cfg, r.pwg, r.npf, r.notes, actor]
+                );
+            }
+        }
+
+        await logDataActivity('batch_import_data', req);
+        return res.json({
+            success: true,
+            message: replaceAll ? 'Data lama diganti dan seluruh segmen berhasil disimpan' : 'Seluruh segmen berhasil disimpan',
+            counts: {
+                dpk: validatedDpk.length,
+                pby: validatedPby.length,
+                kol2: validatedKol2.length,
+                npf: validatedNpf.length
+            }
+        });
+    } catch (error) {
+        console.error('Batch save error:', error.message);
+        const statusCode = error.statusCode || 500;
+        return res.status(statusCode).json({
+            success: false,
+            error: statusCode === 400 ? error.message : 'Gagal menyimpan batch data'
         });
     }
 });
@@ -2721,7 +3004,10 @@ async function logDataActivity(action, req) {
             'delete_npf': 'Delete NPF Data',
             'create_tabungan': 'Create Tabungan Data',
             'update_tabungan': 'Update Tabungan Data',
-            'delete_tabungan': 'Delete Tabungan Data'
+            'delete_tabungan': 'Delete Tabungan Data',
+            'parse_pdf': 'Parse PDF Laporan',
+            'batch_import_data': 'Batch Save / Import PDF Laporan',
+            'reset_all_data': 'Reset Seluruh Data Cabang'
         };
         
         await pool.execute(
@@ -2748,12 +3034,39 @@ async function logDataActivity(action, req) {
 
 // ============ STATIC FRONTEND & SPA FALLBACK ============
 const clientBuildPath = path.join(__dirname, '../client/build');
-app.use(express.static(clientBuildPath));
+app.use(express.static(clientBuildPath, {
+    setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+    }
+}));
 app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) {
         return next();
     }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.sendFile(path.join(clientBuildPath, 'index.html'));
+});
+
+app.use((err, req, res, next) => {
+    if (err && err.message === 'Not allowed by CORS') {
+        return res.status(403).json({
+            success: false,
+            error: 'Origin tidak diizinkan'
+        });
+    }
+    if (err && err.type === 'entity.parse.failed') {
+        return res.status(400).json({
+            success: false,
+            error: 'Format JSON tidak valid'
+        });
+    }
+    console.error('Unhandled server error:', err);
+    return res.status(500).json({
+        success: false,
+        error: 'Terjadi kesalahan pada server'
+    });
 });
 
 // ============ VERCEL COMPATIBILITY ============

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { 
   Save, 
   RefreshCw, 
@@ -21,6 +20,7 @@ import {
   Edit
 } from 'lucide-react';
 import authService from '../services/auth';
+import { parsePeriodDate } from '../utils/periodUtils';
 
 const InputPBY = ({ onError }) => {
   const navigate = useNavigate();
@@ -220,14 +220,14 @@ const InputPBY = ({ onError }) => {
             
             // Growth targets
             growthTargets: {
-              Griya: item.target_griya ? item.target_griya.toString() : '',
-              Oto: item.target_oto ? item.target_oto.toString() : '',
-              Mitraguna: item.target_mitraguna ? item.target_mitraguna.toString() : '',
-              Pensiun: item.target_pensiun ? item.target_pensiun.toString() : '',
-              CicilEmas: item.target_cicil_emas ? item.target_cicil_emas.toString() : '',
-              CFG: item.target_cfg ? item.target_cfg.toString() : '',
-              PWG: item.target_pwg ? item.target_pwg.toString() : '',
-              PBY: item.target_pby ? item.target_pby.toString() : ''
+              Griya: item.target_griya !== null && item.target_griya !== undefined && item.target_griya !== '' ? item.target_griya.toString() : '',
+              Oto: item.target_oto !== null && item.target_oto !== undefined && item.target_oto !== '' ? item.target_oto.toString() : '',
+              Mitraguna: item.target_mitraguna !== null && item.target_mitraguna !== undefined && item.target_mitraguna !== '' ? item.target_mitraguna.toString() : '',
+              Pensiun: item.target_pensiun !== null && item.target_pensiun !== undefined && item.target_pensiun !== '' ? item.target_pensiun.toString() : '',
+              CicilEmas: item.target_cicil_emas !== null && item.target_cicil_emas !== undefined && item.target_cicil_emas !== '' ? item.target_cicil_emas.toString() : '',
+              CFG: item.target_cfg !== null && item.target_cfg !== undefined && item.target_cfg !== '' ? item.target_cfg.toString() : '',
+              PWG: item.target_pwg !== null && item.target_pwg !== undefined && item.target_pwg !== '' ? item.target_pwg.toString() : '',
+              PBY: item.target_pby !== null && item.target_pby !== undefined && item.target_pby !== '' ? item.target_pby.toString() : ''
             },
             notes: item.notes || '',
             date: item.date || null
@@ -283,11 +283,11 @@ const InputPBY = ({ onError }) => {
         });
         
         setCurrentGrowthTargets({
-          Griya: data.target_griya ? data.target_griya.toString() : '',
-          Oto: data.target_oto ? data.target_oto.toString() : '',
-          Mitraguna: data.target_mitraguna ? data.target_mitraguna.toString() : '',
-          Pensiun: data.target_pensiun ? data.target_pensiun.toString() : '',
-          CicilEmas: data.target_cicil_emas ? data.target_cicil_emas.toString() : ''
+          Griya: data.target_griya !== null && data.target_griya !== undefined && data.target_griya !== '' ? data.target_griya.toString() : '',
+          Oto: data.target_oto !== null && data.target_oto !== undefined && data.target_oto !== '' ? data.target_oto.toString() : '',
+          Mitraguna: data.target_mitraguna !== null && data.target_mitraguna !== undefined && data.target_mitraguna !== '' ? data.target_mitraguna.toString() : '',
+          Pensiun: data.target_pensiun !== null && data.target_pensiun !== undefined && data.target_pensiun !== '' ? data.target_pensiun.toString() : '',
+          CicilEmas: data.target_cicil_emas !== null && data.target_cicil_emas !== undefined && data.target_cicil_emas !== '' ? data.target_cicil_emas.toString() : ''
         });
         
         setNotes(data.notes || '');
@@ -439,12 +439,9 @@ const InputPBY = ({ onError }) => {
   };
 
   const getCustomPeriodLabel = () => {
-    const months = {
-      '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr',
-      '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug',
-      '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec'
-    };
-    return formatPeriodString(customDate.day, customDate.month, customDate.year);
+    const dayNum = parseInt(customDate.day, 10);
+    const dayStr = !isNaN(dayNum) ? String(dayNum).padStart(2, '0') : customDate.day;
+    return formatPeriodString(dayStr, customDate.month, customDate.year);
   };
 
   const validateCustomDate = () => {
@@ -485,7 +482,9 @@ const InputPBY = ({ onError }) => {
 
     // Validasi data aktual
     const requiredFields = ['Griya', 'Oto', 'Mitraguna', 'Pensiun', 'CicilEmas'];
-    const isEmpty = requiredFields.some(field => !currentData[field] && currentData[field] !== '0');
+    const isEmpty = requiredFields.some(
+      field => currentData[field] === undefined || currentData[field] === null || String(currentData[field]).trim() === ''
+    );
     
     if (isEmpty) {
       onError('Harap isi semua field data aktual utama (Griya, Oto, Mitraguna, Pensiun, Cicil Emas)!');
@@ -497,14 +496,14 @@ const InputPBY = ({ onError }) => {
       const periodKey = selectedPeriod === 'custom' ? getCustomPeriodLabel() : selectedPeriod;
       
       const parseNumber = (value) => {
-        if (!value && value !== '0') return 0;
+        if (value === undefined || value === null || String(value).trim() === '') return 0;
         const cleaned = value.toString().replace(',', '.');
         const parsed = parseFloat(cleaned);
         return isNaN(parsed) ? 0 : parsed;
       };
 
       const parseNullableNumber = (value) => {
-        if (!value && value !== '0') return null;
+        if (value === undefined || value === null || String(value).trim() === '') return null;
         const cleaned = value.toString().replace(',', '.');
         const parsed = parseFloat(cleaned);
         return isNaN(parsed) ? null : parsed;
@@ -536,7 +535,7 @@ const InputPBY = ({ onError }) => {
       const pwgValue = cicilEmasValue;
       const pbyValue = cfgValue + pwgValue;
 
-      // Data target
+      // Data target (tetap null jika seluruh input target kosong)
       const targetGriyaValue = parseNullableNumber(currentGrowthTargets.Griya);
       const targetOtoValue = parseNullableNumber(currentGrowthTargets.Oto);
       const targetMitragunaValue = parseNullableNumber(currentGrowthTargets.Mitraguna);
@@ -544,13 +543,25 @@ const InputPBY = ({ onError }) => {
       const targetCicilEmasValue = parseNullableNumber(currentGrowthTargets.CicilEmas);
       
       // AUTO-CALCULATED TARGET
-      const targetCFGValue = targetGriyaValue + targetOtoValue + targetMitragunaValue + targetPensiunValue;
+      const cfgTargets = [targetGriyaValue, targetOtoValue, targetMitragunaValue, targetPensiunValue];
+      const targetCFGValue = cfgTargets.some(v => v !== null)
+        ? cfgTargets.reduce((sum, v) => sum + (v || 0), 0)
+        : null;
       const targetPWGValue = targetCicilEmasValue;
-      const targetPBYValue = targetCFGValue + targetPWGValue;
+      const targetPBYValue = (targetCFGValue !== null || targetPWGValue !== null)
+        ? (targetCFGValue || 0) + (targetPWGValue || 0)
+        : null;
 
       let formattedDate = null;
       if (selectedPeriod === 'custom') {
-        formattedDate = `${customDate.year}-${customDate.month}-${customDate.day}`;
+        const dayStr = String(parseInt(customDate.day, 10)).padStart(2, '0');
+        const monthStr = String(customDate.month).padStart(2, '0');
+        formattedDate = `${customDate.year}-${monthStr}-${dayStr}`;
+      } else {
+        const parsed = parsePeriodDate(periodKey);
+        if (parsed.getTime() > 0) {
+          formattedDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+        }
       }
 
       const dataToSave = {
@@ -623,9 +634,9 @@ const InputPBY = ({ onError }) => {
             Mitraguna: currentGrowthTargets.Mitraguna,
             Pensiun: currentGrowthTargets.Pensiun,
             CicilEmas: currentGrowthTargets.CicilEmas,
-            CFG: targetCFGValue?.toString() || '',
-            PWG: targetPWGValue?.toString() || '',
-            PBY: targetPBYValue?.toString() || ''
+            CFG: targetCFGValue !== null ? targetCFGValue.toString() : '',
+            PWG: targetPWGValue !== null ? targetPWGValue.toString() : '',
+            PBY: targetPBYValue !== null ? targetPBYValue.toString() : ''
           },
           notes: notes,
           date: formattedDate
@@ -768,9 +779,9 @@ const InputPBY = ({ onError }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 md:gap-6">
           {segments.map((segment, index) => (
-            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-5">
+            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-5">
               <div className="flex items-center mb-3 md:mb-4">
                 <div className={`p-1.5 md:p-2 rounded-lg mr-2 md:mr-3 ${
                   index === 0 ? 'bg-blue-50' :
@@ -823,7 +834,7 @@ const InputPBY = ({ onError }) => {
         </div>
 
         {/* AUTO-CALCULATED RESULTS */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mt-4 md:mt-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4 mt-4 md:mt-6">
           {/* CFG */}
           <div className="bg-blue-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-blue-200">
             <label className="block text-xs md:text-sm font-medium text-blue-800 mb-2">
@@ -973,9 +984,9 @@ const InputPBY = ({ onError }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-6">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-6">
           {targetSegments.map((segment, index) => (
-            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-5">
+            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-5">
               <div className="flex items-center mb-3 md:mb-4">
                 <div className={`p-1.5 md:p-2 rounded-lg mr-2 md:mr-3 ${
                   index === 0 ? 'bg-blue-50' :
@@ -1036,7 +1047,7 @@ const InputPBY = ({ onError }) => {
         </div>
 
         {/* AUTO-CALCULATED TARGET RESULTS */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mt-4 md:mt-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4 mt-4 md:mt-6">
           {/* Target CFG */}
           <div className="bg-blue-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-blue-200">
             <label className="block text-xs md:text-sm font-medium text-blue-800 mb-2">
@@ -1111,7 +1122,7 @@ const InputPBY = ({ onError }) => {
         </div>
 
         {/* TOTAL CAIR & RUN OFF */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 md:gap-4 mt-4 md:mt-6">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:gap-4 mt-4 md:mt-6">
           {/* Total Cair */}
           <div className="bg-purple-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-purple-200">
             <label className="block text-xs md:text-sm font-medium text-purple-800 mb-2">
@@ -1190,12 +1201,7 @@ const InputPBY = ({ onError }) => {
   return (
     <>
       {/* Form Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.3 }}
-        className="bg-white/90 backdrop-blur-sm rounded-xl md:rounded-2xl shadow-xl border border-white/20 mb-4 md:mb-6"
-      >
+      <div className="bg-white rounded-xl md:rounded-2xl shadow-lg border border-slate-200 mb-4 md:mb-6">
         {/* Periode Selection */}
         <div className="p-4 md:p-6 border-b border-gray-200">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
@@ -1323,24 +1329,20 @@ const InputPBY = ({ onError }) => {
 
             {/* Action Buttons */}
             <div className="mt-6 md:mt-8 flex flex-col sm:flex-row gap-3 md:gap-4">
-              <motion.button
+              <button
                 type="button"
                 onClick={handleReset}
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border-2 border-gray-300 rounded-lg md:rounded-xl font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border-2 border-gray-300 rounded-lg md:rounded-xl font-medium text-gray-700 bg-white hover:bg-gray-50 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 <RefreshCw className="w-4 h-4 md:w-5 md:h-5 mr-1 md:mr-2" />
                 Reset All
-              </motion.button>
+              </button>
               
-              <motion.button
+              <button
                 type="submit"
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border border-transparent rounded-lg md:rounded-xl font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border border-transparent rounded-lg md:rounded-xl font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 {loading ? (
                   <span className="flex items-center justify-center">
@@ -1361,11 +1363,11 @@ const InputPBY = ({ onError }) => {
                     </span>
                   </>
                 )}
-              </motion.button>
+              </button>
             </div>
           </form>
         </div>
-      </motion.div>
+      </div>
     </>
   );
 };

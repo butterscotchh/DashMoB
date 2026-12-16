@@ -1,5 +1,4 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useRef } from 'react';
 import authService from '../services/auth';
 import { 
   DollarSign, 
@@ -16,17 +15,24 @@ import {
   Coins,
   CreditCard,
   Landmark,
-  Building,
   AlertTriangle,
-  RefreshCw,
   Wallet,
   Banknote,
   Building2,
-  Gem as GemIcon
+  Gem as GemIcon,
+  Download,
+  ChevronDown,
+  FileImage,
+  FileText
 } from 'lucide-react';
+import { sortByPeriodAsc, getYtdBaselineItem, parsePeriodDate } from '../utils/periodUtils';
 
 const DashboardSummary = () => {
+    const landscapeExportRef = useRef(null);
+    const exportMenuRef = useRef(null);
     const [loading, setLoading] = useState(false);
+    const [exportingFormat, setExportingFormat] = useState(null);
+    const [showExportMenu, setShowExportMenu] = useState(false);
     const [error, setError] = useState('');
     const [latestPeriod, setLatestPeriod] = useState('');
     
@@ -141,31 +147,13 @@ const DashboardSummary = () => {
             try {
                 setLoading(true);
                 
+                let latestDpkPeriod = '';
+                let latestPbyPeriod = '';
+
                 // Load DPK data (dengan tambahan tabungan khusus)
                 const dpkResponse = await authService.getDPKData();
                 if (dpkResponse.success) {
-                    const sortedDpk = [...dpkResponse.data].sort((a, b) => {
-                        const parseDate = (period) => {
-                            try {
-                                const parts = period.split('-');
-                                if (parts.length === 3) {
-                                    const months = {
-                                        'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04',
-                                        'May': '05', 'Jun': '06', 'Jul': '07', 'Aug': '08',
-                                        'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12'
-                                    };
-                                    const day = parts[0];
-                                    const month = months[parts[1]] || '01';
-                                    const year = parts[2];
-                                    return new Date(`${year}-${month}-${day}`);
-                                }
-                            } catch (e) {
-                                return new Date(0);
-                            }
-                            return new Date(0);
-                        };
-                        return parseDate(a.period) - parseDate(b.period);
-                    });
+                    const sortedDpk = sortByPeriodAsc(dpkResponse.data);
                     
                     const historicalDpk = sortedDpk.map(item => ({
                         period: item.period,
@@ -180,32 +168,36 @@ const DashboardSummary = () => {
                         target_giro: toNumber(item.target_giro),
                         target_deposito: toNumber(item.target_deposito),
                         target_casa: toNumber(item.target_casa),
-                        // Data tabungan khusus dari tabel
                         tabungan_haji: toNumber(item.tabungan_haji || 0),
                         tabungan_bisnis: toNumber(item.tabungan_bisnis || 0),
                         tabungan_emas: toNumber(item.tabungan_emas || 0)
                     }));
 
-                    const targetsDpk = historicalDpk.length > 0 ? [
+                    const latestDpkItem = historicalDpk[historicalDpk.length - 1];
+                    const baselineDpkItem = latestDpkItem
+                        ? getYtdBaselineItem(historicalDpk, latestDpkItem.period)
+                        : null;
+
+                    const targetsDpk = latestDpkItem && baselineDpkItem ? [
                         { 
                             name: 'DPK', 
-                            position: (historicalDpk[0]?.dpk || 0) + (historicalDpk[historicalDpk.length - 1]?.target_dpk || 0)
+                            position: baselineDpkItem.dpk + latestDpkItem.target_dpk
                         },
                         { 
                             name: 'CASA', 
-                            position: (historicalDpk[0]?.casa || 0) + (historicalDpk[historicalDpk.length - 1]?.target_casa || 0)
+                            position: baselineDpkItem.casa + latestDpkItem.target_casa
                         },
                         { 
                             name: 'Tabungan', 
-                            position: (historicalDpk[0]?.tabungan || 0) + (historicalDpk[historicalDpk.length - 1]?.target_tabungan || 0)
+                            position: baselineDpkItem.tabungan + latestDpkItem.target_tabungan
                         },
                         { 
                             name: 'Giro', 
-                            position: (historicalDpk[0]?.giro || 0) + (historicalDpk[historicalDpk.length - 1]?.target_giro || 0)
+                            position: baselineDpkItem.giro + latestDpkItem.target_giro
                         },
                         { 
                             name: 'Deposito', 
-                            position: (historicalDpk[0]?.deposito || 0) + (historicalDpk[historicalDpk.length - 1]?.target_deposito || 0)
+                            position: baselineDpkItem.deposito + latestDpkItem.target_deposito
                         }
                     ] : [];
 
@@ -214,36 +206,15 @@ const DashboardSummary = () => {
                         targets: targetsDpk
                     });
 
-                    if (historicalDpk.length > 0 && !latestPeriod) {
-                        setLatestPeriod(historicalDpk[historicalDpk.length - 1].period);
+                    if (latestDpkItem) {
+                        latestDpkPeriod = latestDpkItem.period;
                     }
                 }
                 
                 // Load PBY data
                 const pbyResponse = await authService.getPBYData();
                 if (pbyResponse.success) {
-                    const sortedPby = [...pbyResponse.data].sort((a, b) => {
-                        const parseDate = (period) => {
-                            try {
-                                const parts = period.split('-');
-                                if (parts.length === 3) {
-                                    const months = {
-                                        'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04',
-                                        'May': '05', 'Jun': '06', 'Jul': '07', 'Aug': '08',
-                                        'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12'
-                                    };
-                                    const day = parts[0];
-                                    const month = months[parts[1]] || '01';
-                                    const year = parts[2];
-                                    return new Date(`${year}-${month}-${day}`);
-                                }
-                            } catch (e) {
-                                return new Date(0);
-                            }
-                            return new Date(0);
-                        };
-                        return parseDate(a.period) - parseDate(b.period);
-                    });
+                    const sortedPby = sortByPeriodAsc(pbyResponse.data);
 
                     const historicalPby = sortedPby.map(item => ({
                         period: item.period,
@@ -265,38 +236,43 @@ const DashboardSummary = () => {
                         target_cicil_emas: toNumber(item.target_cicil_emas)
                     }));
 
-                    const targetsPby = historicalPby.length > 0 ? [
+                    const latestPbyItem = historicalPby[historicalPby.length - 1];
+                    const baselinePbyItem = latestPbyItem
+                        ? getYtdBaselineItem(historicalPby, latestPbyItem.period)
+                        : null;
+
+                    const targetsPby = latestPbyItem && baselinePbyItem ? [
                         { 
                             name: 'PBY', 
-                            position: (historicalPby[0]?.pby || 0) + (historicalPby[historicalPby.length - 1]?.target_pby || 0)
+                            position: baselinePbyItem.pby + latestPbyItem.target_pby
                         },
                         { 
                             name: 'CFG', 
-                            position: (historicalPby[0]?.cfg || 0) + (historicalPby[historicalPby.length - 1]?.target_cfg || 0)
+                            position: baselinePbyItem.cfg + latestPbyItem.target_cfg
                         },
                         { 
                             name: 'PWG', 
-                            position: (historicalPby[0]?.pwg || 0) + (historicalPby[historicalPby.length - 1]?.target_pwg || 0)
+                            position: baselinePbyItem.pwg + latestPbyItem.target_pwg
                         },
                         { 
                             name: 'Griya', 
-                            position: (historicalPby[0]?.griya || 0) + (historicalPby[historicalPby.length - 1]?.target_griya || 0)
+                            position: baselinePbyItem.griya + latestPbyItem.target_griya
                         },
                         { 
                             name: 'Oto', 
-                            position: (historicalPby[0]?.oto || 0) + (historicalPby[historicalPby.length - 1]?.target_oto || 0)
+                            position: baselinePbyItem.oto + latestPbyItem.target_oto
                         },
                         { 
                             name: 'Mitraguna', 
-                            position: (historicalPby[0]?.mitraguna || 0) + (historicalPby[historicalPby.length - 1]?.target_mitraguna || 0)
+                            position: baselinePbyItem.mitraguna + latestPbyItem.target_mitraguna
                         },
                         { 
                             name: 'Pensiun', 
-                            position: (historicalPby[0]?.pensiun || 0) + (historicalPby[historicalPby.length - 1]?.target_pensiun || 0)
+                            position: baselinePbyItem.pensiun + latestPbyItem.target_pensiun
                         },
                         { 
                             name: 'Cicil Emas', 
-                            position: (historicalPby[0]?.cicil_emas || 0) + (historicalPby[historicalPby.length - 1]?.target_cicil_emas || 0)
+                            position: baselinePbyItem.cicil_emas + latestPbyItem.target_cicil_emas
                         }
                     ] : [];
 
@@ -304,33 +280,22 @@ const DashboardSummary = () => {
                         historical: historicalPby,
                         targets: targetsPby
                     });
+
+                    if (latestPbyItem) {
+                        latestPbyPeriod = latestPbyItem.period;
+                    }
+                }
+
+                if (latestDpkPeriod && latestPbyPeriod && latestDpkPeriod !== latestPbyPeriod) {
+                    setLatestPeriod(`DPK ${latestDpkPeriod} · PBY ${latestPbyPeriod}`);
+                } else {
+                    setLatestPeriod(latestDpkPeriod || latestPbyPeriod);
                 }
                 
                 // Load KOL2 data
                 const kol2Response = await authService.getKol2Data();
                 if (kol2Response.success) {
-                    const sortedKol2 = [...kol2Response.data].sort((a, b) => {
-                        const parseDate = (period) => {
-                            try {
-                                const parts = period.split('-');
-                                if (parts.length === 3) {
-                                    const months = {
-                                        'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04',
-                                        'May': '05', 'Jun': '06', 'Jul': '07', 'Aug': '08',
-                                        'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12'
-                                    };
-                                    const day = parts[0];
-                                    const month = months[parts[1]] || '01';
-                                    const year = parts[2];
-                                    return new Date(`${year}-${month}-${day}`);
-                                }
-                            } catch (e) {
-                                return new Date(0);
-                            }
-                            return new Date(0);
-                        };
-                        return parseDate(a.period) - parseDate(b.period);
-                    });
+                    const sortedKol2 = sortByPeriodAsc(kol2Response.data);
 
                     const historicalKol2 = sortedKol2.map(item => ({
                         period: item.period,
@@ -350,28 +315,7 @@ const DashboardSummary = () => {
                 // Load NPF data
                 const npfResponse = await authService.getNPFData();
                 if (npfResponse.success) {
-                    const sortedNpf = [...npfResponse.data].sort((a, b) => {
-                        const parseDate = (period) => {
-                            try {
-                                const parts = period.split('-');
-                                if (parts.length === 3) {
-                                    const months = {
-                                        'Jan': '01', 'Feb': '02', 'Mar': '03', 'Apr': '04',
-                                        'May': '05', 'Jun': '06', 'Jul': '07', 'Aug': '08',
-                                        'Sep': '09', 'Oct': '10', 'Nov': '11', 'Dec': '12'
-                                    };
-                                    const day = parts[0];
-                                    const month = months[parts[1]] || '01';
-                                    const year = parts[2];
-                                    return new Date(`${year}-${month}-${day}`);
-                                }
-                            } catch (e) {
-                                return new Date(0);
-                            }
-                            return new Date(0);
-                        };
-                        return parseDate(a.period) - parseDate(b.period);
-                    });
+                    const sortedNpf = sortByPeriodAsc(npfResponse.data);
 
                     const historicalNpf = sortedNpf.map(item => ({
                         period: item.period,
@@ -404,8 +348,12 @@ const DashboardSummary = () => {
         return value >= 0 ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />;
     };
 
-    const getTrendColor = (value) => {
-        return value >= 0 ? 'text-emerald-500' : 'text-red-500';
+    const getTrendColor = (value, inverseTrend = false) => {
+        if (value === 0) return 'text-slate-400';
+        if (inverseTrend) {
+            return value > 0 ? 'text-red-500' : 'text-emerald-500';
+        }
+        return value > 0 ? 'text-emerald-500' : 'text-red-500';
     };
 
     const getAchievementColor = (value) => {
@@ -492,97 +440,62 @@ const DashboardSummary = () => {
         return currentValue - oldestValue;
     };
 
-    // ========== PERBAIKAN: Achievement = Latest / Position × 100% ==========
+    // ========== Achievement = Latest / Position × 100% (1 desimal sesuai PDF) ==========
     const calculateAchievement = (latest, position) => {
-        if (position === 0) return '0.00%';
+        if (!position || position === 0) return '0.0%';
         const achievement = (latest / position) * 100;
-        return `${achievement.toFixed(2)}%`;
+        return `${achievement.toFixed(1)}%`;
+    };
+
+    const findMatchingPby = (period) => {
+        if (!pbyData.historical.length) return null;
+        const exact = pbyData.historical.find((item) => item.period === period);
+        if (exact) return exact;
+        const targetDate = parsePeriodDate(period);
+        const sameMonth = [...pbyData.historical]
+            .reverse()
+            .find((item) => {
+                const d = parsePeriodDate(item.period);
+                return d.getFullYear() === targetDate.getFullYear() && d.getMonth() === targetDate.getMonth();
+            });
+        return sameMonth || null;
     };
 
     // Get DPK performance cards (5 cards)
     const getDPKPerformanceCards = () => {
         const latestData = getLatestData(dpkData);
         const previousData = getPreviousPeriodData(dpkData);
-        const oldestData = dpkData.historical.length > 0 ? dpkData.historical[0] : null;
+        const baselineData = latestData ? getYtdBaselineItem(dpkData.historical, latestData.period) : null;
         
         if (!latestData) return [];
 
+        const makeDpkCard = (name, key, iconKey) => {
+            const mtdRaw = calculateMTD(latestData[key], previousData ? previousData[key] : null);
+            const ytdRaw = calculateYTD(latestData[key], baselineData ? baselineData[key] : null);
+            return {
+                name,
+                value: formatForPerformanceCard(latestData[key]),
+                mtd: formatForPerformanceCard(mtdRaw),
+                ytd: formatForPerformanceCard(ytdRaw),
+                mtdRaw,
+                ytdRaw,
+                achievement: calculateAchievement(
+                    latestData[key],
+                    dpkData.targets.find(t => t.name === name)?.position || 0
+                ),
+                icon: getSegmentIcon(iconKey),
+                color: getSegmentColor(iconKey),
+                type: 'dpk',
+                inverseTrend: false
+            };
+        };
+
         return [
-            {
-                name: 'DPK',
-                value: formatForPerformanceCard(latestData.dpk),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.dpk, previousData?.dpk || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.dpk, oldestData?.dpk || 0)),
-                mtdTrend: (latestData.dpk - (previousData?.dpk || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.dpk - (oldestData?.dpk || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.dpk,
-                    dpkData.targets.find(t => t.name === 'DPK')?.position || 0
-                ),
-                icon: getSegmentIcon('DPK'),
-                color: getSegmentColor('DPK'),
-                type: 'dpk'
-            },
-            {
-                name: 'CASA',
-                value: formatForPerformanceCard(latestData.casa),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.casa, previousData?.casa || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.casa, oldestData?.casa || 0)),
-                mtdTrend: (latestData.casa - (previousData?.casa || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.casa - (oldestData?.casa || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.casa,
-                    dpkData.targets.find(t => t.name === 'CASA')?.position || 0
-                ),
-                icon: getSegmentIcon('CASA'),
-                color: getSegmentColor('CASA'),
-                type: 'dpk'
-            },
-            {
-                name: 'Tabungan',
-                value: formatForPerformanceCard(latestData.tabungan),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.tabungan, previousData?.tabungan || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.tabungan, oldestData?.tabungan || 0)),
-                mtdTrend: (latestData.tabungan - (previousData?.tabungan || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.tabungan - (oldestData?.tabungan || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.tabungan,
-                    dpkData.targets.find(t => t.name === 'Tabungan')?.position || 0
-                ),
-                icon: getSegmentIcon('Tabungan'),
-                color: getSegmentColor('Tabungan'),
-                type: 'dpk'
-            },
-            {
-                name: 'Giro',
-                value: formatForPerformanceCard(latestData.giro),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.giro, previousData?.giro || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.giro, oldestData?.giro || 0)),
-                mtdTrend: (latestData.giro - (previousData?.giro || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.giro - (oldestData?.giro || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.giro,
-                    dpkData.targets.find(t => t.name === 'Giro')?.position || 0
-                ),
-                icon: getSegmentIcon('Giro'),
-                color: getSegmentColor('Giro'),
-                type: 'dpk'
-            },
-            {
-                name: 'Deposito',
-                value: formatForPerformanceCard(latestData.deposito),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.deposito, previousData?.deposito || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.deposito, oldestData?.deposito || 0)),
-                mtdTrend: (latestData.deposito - (previousData?.deposito || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.deposito - (oldestData?.deposito || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.deposito,
-                    dpkData.targets.find(t => t.name === 'Deposito')?.position || 0
-                ),
-                icon: getSegmentIcon('Deposito'),
-                color: getSegmentColor('Deposito'),
-                type: 'dpk'
-            }
+            makeDpkCard('DPK', 'dpk', 'DPK'),
+            makeDpkCard('CASA', 'casa', 'CASA'),
+            makeDpkCard('Tabungan', 'tabungan', 'Tabungan'),
+            makeDpkCard('Giro', 'giro', 'Giro'),
+            makeDpkCard('Deposito', 'deposito', 'Deposito')
         ];
     };
 
@@ -621,131 +534,40 @@ const DashboardSummary = () => {
     const getPBYPerformanceCards = () => {
         const latestData = getLatestData(pbyData);
         const previousData = getPreviousPeriodData(pbyData);
-        const oldestData = pbyData.historical.length > 0 ? pbyData.historical[0] : null;
+        const baselineData = latestData ? getYtdBaselineItem(pbyData.historical, latestData.period) : null;
         
         if (!latestData) return [];
 
+        const makePbyCard = (name, key) => {
+            const mtdRaw = calculateMTD(latestData[key], previousData ? previousData[key] : null);
+            const ytdRaw = calculateYTD(latestData[key], baselineData ? baselineData[key] : null);
+            return {
+                name,
+                value: formatForPerformanceCard(latestData[key]),
+                mtd: formatForPerformanceCard(mtdRaw),
+                ytd: formatForPerformanceCard(ytdRaw),
+                mtdRaw,
+                ytdRaw,
+                achievement: calculateAchievement(
+                    latestData[key],
+                    pbyData.targets.find(t => t.name === name)?.position || 0
+                ),
+                icon: getSegmentIcon(name),
+                color: getSegmentColor(name),
+                type: 'pby',
+                inverseTrend: false
+            };
+        };
+
         return [
-            {
-                name: 'PBY',
-                value: formatForPerformanceCard(latestData.pby),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.pby, previousData?.pby || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.pby, oldestData?.pby || 0)),
-                mtdTrend: (latestData.pby - (previousData?.pby || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.pby - (oldestData?.pby || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.pby,
-                    pbyData.targets.find(t => t.name === 'PBY')?.position || 0
-                ),
-                icon: getSegmentIcon('PBY'),
-                color: getSegmentColor('PBY'),
-                type: 'pby'
-            },
-            {
-                name: 'CFG',
-                value: formatForPerformanceCard(latestData.cfg),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.cfg, previousData?.cfg || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.cfg, oldestData?.cfg || 0)),
-                mtdTrend: (latestData.cfg - (previousData?.cfg || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.cfg - (oldestData?.cfg || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.cfg,
-                    pbyData.targets.find(t => t.name === 'CFG')?.position || 0
-                ),
-                icon: getSegmentIcon('CFG'),
-                color: getSegmentColor('CFG'),
-                type: 'pby'
-            },
-            {
-                name: 'Griya',
-                value: formatForPerformanceCard(latestData.griya),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.griya, previousData?.griya || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.griya, oldestData?.griya || 0)),
-                mtdTrend: (latestData.griya - (previousData?.griya || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.griya - (oldestData?.griya || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.griya,
-                    pbyData.targets.find(t => t.name === 'Griya')?.position || 0
-                ),
-                icon: getSegmentIcon('Griya'),
-                color: getSegmentColor('Griya'),
-                type: 'pby'
-            },
-            {
-                name: 'Oto',
-                value: formatForPerformanceCard(latestData.oto),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.oto, previousData?.oto || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.oto, oldestData?.oto || 0)),
-                mtdTrend: (latestData.oto - (previousData?.oto || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.oto - (oldestData?.oto || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.oto,
-                    pbyData.targets.find(t => t.name === 'Oto')?.position || 0
-                ),
-                icon: getSegmentIcon('Oto'),
-                color: getSegmentColor('Oto'),
-                type: 'pby'
-            },
-            {
-                name: 'Mitraguna',
-                value: formatForPerformanceCard(latestData.mitraguna),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.mitraguna, previousData?.mitraguna || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.mitraguna, oldestData?.mitraguna || 0)),
-                mtdTrend: (latestData.mitraguna - (previousData?.mitraguna || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.mitraguna - (oldestData?.mitraguna || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.mitraguna,
-                    pbyData.targets.find(t => t.name === 'Mitraguna')?.position || 0
-                ),
-                icon: getSegmentIcon('Mitraguna'),
-                color: getSegmentColor('Mitraguna'),
-                type: 'pby'
-            },
-            {
-                name: 'Pensiun',
-                value: formatForPerformanceCard(latestData.pensiun),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.pensiun, previousData?.pensiun || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.pensiun, oldestData?.pensiun || 0)),
-                mtdTrend: (latestData.pensiun - (previousData?.pensiun || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.pensiun - (oldestData?.pensiun || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.pensiun,
-                    pbyData.targets.find(t => t.name === 'Pensiun')?.position || 0
-                ),
-                icon: getSegmentIcon('Pensiun'),
-                color: getSegmentColor('Pensiun'),
-                type: 'pby'
-            },
-            {
-                name: 'PWG',
-                value: formatForPerformanceCard(latestData.pwg),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.pwg, previousData?.pwg || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.pwg, oldestData?.pwg || 0)),
-                mtdTrend: (latestData.pwg - (previousData?.pwg || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.pwg - (oldestData?.pwg || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.pwg,
-                    pbyData.targets.find(t => t.name === 'PWG')?.position || 0
-                ),
-                icon: getSegmentIcon('PWG'),
-                color: getSegmentColor('PWG'),
-                type: 'pby'
-            },
-            {
-                name: 'Cicil Emas',
-                value: formatForPerformanceCard(latestData.cicil_emas),
-                mtd: formatForPerformanceCard(calculateMTD(latestData.cicil_emas, previousData?.cicil_emas || 0)),
-                ytd: formatForPerformanceCard(calculateYTD(latestData.cicil_emas, oldestData?.cicil_emas || 0)),
-                mtdTrend: (latestData.cicil_emas - (previousData?.cicil_emas || 0)) >= 0 ? 'up' : 'down',
-                ytdTrend: (latestData.cicil_emas - (oldestData?.cicil_emas || 0)) >= 0 ? 'up' : 'down',
-                achievement: calculateAchievement(
-                    latestData.cicil_emas,
-                    pbyData.targets.find(t => t.name === 'Cicil Emas')?.position || 0
-                ),
-                icon: getSegmentIcon('Cicil Emas'),
-                color: getSegmentColor('Cicil Emas'),
-                type: 'pby'
-            }
+            makePbyCard('PBY', 'pby'),
+            makePbyCard('CFG', 'cfg'),
+            makePbyCard('Griya', 'griya'),
+            makePbyCard('Oto', 'oto'),
+            makePbyCard('Mitraguna', 'mitraguna'),
+            makePbyCard('Pensiun', 'pensiun'),
+            makePbyCard('PWG', 'pwg'),
+            makePbyCard('Cicil Emas', 'cicil_emas')
         ];
     };
 
@@ -753,21 +575,28 @@ const DashboardSummary = () => {
     const getKOL2PerformanceCard = () => {
         const latestData = getLatestData(kol2Data);
         const previousData = getPreviousPeriodData(kol2Data);
-        const oldestData = kol2Data.historical.length > 0 ? kol2Data.historical[0] : null;
+        const baselineData = latestData ? getYtdBaselineItem(kol2Data.historical, latestData.period) : null;
         
         if (!latestData) return null;
+
+        const mtdRaw = calculateMTD(latestData.kol2, previousData ? previousData.kol2 : null);
+        const ytdRaw = calculateYTD(latestData.kol2, baselineData ? baselineData.kol2 : null);
+        const matchedPby = findMatchingPby(latestData.period);
+        const ratio = matchedPby?.pby > 0 ? ((latestData.kol2 / matchedPby.pby) * 100).toFixed(2) : '0.00';
 
         return {
             name: 'Kol. 2',
             value: formatForPerformanceCard(latestData.kol2),
-            mtd: formatForPerformanceCard(calculateMTD(latestData.kol2, previousData?.kol2 || 0)),
-            ytd: formatForPerformanceCard(calculateYTD(latestData.kol2, oldestData?.kol2 || 0)),
-            mtdTrend: (latestData.kol2 - (previousData?.kol2 || 0)) >= 0 ? 'up' : 'down',
-            ytdTrend: (latestData.kol2 - (oldestData?.kol2 || 0)) >= 0 ? 'up' : 'down',
+            mtd: formatForPerformanceCard(mtdRaw),
+            ytd: formatForPerformanceCard(ytdRaw),
+            mtdRaw,
+            ytdRaw,
             achievement: '-',
+            ratioLabel: `${ratio}%`,
             icon: getSegmentIcon('Kol. 2'),
             color: getSegmentColor('Kol. 2'),
-            type: 'kol2'
+            type: 'kol2',
+            inverseTrend: true
         };
     };
 
@@ -775,21 +604,28 @@ const DashboardSummary = () => {
     const getNPFPerformanceCard = () => {
         const latestData = getLatestData(npfData);
         const previousData = getPreviousPeriodData(npfData);
-        const oldestData = npfData.historical.length > 0 ? npfData.historical[0] : null;
+        const baselineData = latestData ? getYtdBaselineItem(npfData.historical, latestData.period) : null;
         
         if (!latestData) return null;
+
+        const mtdRaw = calculateMTD(latestData.npf, previousData ? previousData.npf : null);
+        const ytdRaw = calculateYTD(latestData.npf, baselineData ? baselineData.npf : null);
+        const matchedPby = findMatchingPby(latestData.period);
+        const ratio = matchedPby?.pby > 0 ? ((latestData.npf / matchedPby.pby) * 100).toFixed(2) : '0.00';
 
         return {
             name: 'NPF',
             value: formatForPerformanceCard(latestData.npf),
-            mtd: formatForPerformanceCard(calculateMTD(latestData.npf, previousData?.npf || 0)),
-            ytd: formatForPerformanceCard(calculateYTD(latestData.npf, oldestData?.npf || 0)),
-            mtdTrend: (latestData.npf - (previousData?.npf || 0)) >= 0 ? 'up' : 'down',
-            ytdTrend: (latestData.npf - (oldestData?.npf || 0)) >= 0 ? 'up' : 'down',
+            mtd: formatForPerformanceCard(mtdRaw),
+            ytd: formatForPerformanceCard(ytdRaw),
+            mtdRaw,
+            ytdRaw,
             achievement: '-',
+            ratioLabel: `${ratio}%`,
             icon: getSegmentIcon('NPF'),
             color: getSegmentColor('NPF'),
-            type: 'npf'
+            type: 'npf',
+            inverseTrend: true
         };
     };
 
@@ -883,46 +719,421 @@ const DashboardSummary = () => {
 
     const pieChartsData = getPieChartData();
 
+    useEffect(() => {
+        if (!showExportMenu) return;
+        const handleOutsideClick = (event) => {
+            if (exportMenuRef.current && !exportMenuRef.current.contains(event.target)) {
+                setShowExportMenu(false);
+            }
+        };
+        const handleEscape = (event) => {
+            if (event.key === 'Escape') {
+                setShowExportMenu(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleOutsideClick);
+            document.removeEventListener('keydown', handleEscape);
+        };
+    }, [showExportMenu]);
+
+    const handleExport = async (format) => {
+        if (exportingFormat) return;
+        setShowExportMenu(false);
+        setExportingFormat(format);
+        setError('');
+        try {
+            const exportLibPromises = [
+                import('html-to-image'),
+                format === 'pdf' ? import('jspdf') : Promise.resolve(null),
+                new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+            ];
+            const [{ toPng }, jspdfMod] = await Promise.all(exportLibPromises);
+            const exportNode = landscapeExportRef.current;
+            if (!exportNode) {
+                throw new Error('Export sheet not mounted');
+            }
+
+            const elWidth = exportNode.offsetWidth || 1480;
+            const elHeight = exportNode.offsetHeight || 920;
+            const dataUrl = await toPng(exportNode, {
+                pixelRatio: 2,
+                width: elWidth,
+                height: elHeight,
+                backgroundColor: '#f8fafc',
+                skipFonts: true,
+                cacheBust: true,
+                style: {
+                    position: 'static',
+                    left: '0',
+                    top: '0',
+                    margin: '0',
+                    opacity: '1',
+                    transform: 'none'
+                }
+            });
+            const safePeriod = (latestPeriod || 'terkini').replace(/[^a-zA-Z0-9-]+/g, '_');
+
+            if (format === 'pdf') {
+                const { jsPDF } = jspdfMod;
+                const pdf = new jsPDF({
+                    orientation: 'landscape',
+                    unit: 'mm',
+                    format: 'a4'
+                });
+                const pageWidth = pdf.internal.pageSize.getWidth();
+                const pageHeight = pdf.internal.pageSize.getHeight();
+                const margin = 8;
+                const maxW = pageWidth - margin * 2;
+                const maxH = pageHeight - margin * 2;
+                const scale = Math.min(maxW / elWidth, maxH / elHeight);
+                const drawW = elWidth * scale;
+                const drawH = elHeight * scale;
+                const offsetX = (pageWidth - drawW) / 2;
+                const offsetY = (pageHeight - drawH) / 2;
+
+                pdf.addImage(dataUrl, 'PNG', offsetX, offsetY, drawW, drawH, undefined, 'FAST');
+                pdf.save(`Ringkasan-Kinerja-BSI-Tempo-${safePeriod}.pdf`);
+            } else {
+                const link = document.createElement('a');
+                link.download = `Ringkasan-Kinerja-BSI-Tempo-${safePeriod}.png`;
+                link.href = dataUrl;
+                link.click();
+            }
+        } catch (err) {
+            console.error(`Failed to export summary ${format.toUpperCase()}:`, err);
+            setError(`Gagal mengunduh Summary ${format.toUpperCase()}`);
+        } finally {
+            setExportingFormat(null);
+        }
+    };
+
     return (
-        <div className="space-y-8">
-            {/* All Performance Cards */}
-            <section>
-                <div className="flex items-center justify-between gap-2 mb-4">
-                    <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-                        <BarChart3 className="w-5 h-5 text-teal-700" />
-                        <span>Ringkasan Kinerja Terkini</span>
-                    </h3>
+        <div className="space-y-4 sm:space-y-6">
+            {/* Export Toolbar */}
+            <div className="flex items-center justify-end">
+                <div ref={exportMenuRef} className="relative">
+                    <button
+                        type="button"
+                        onClick={() => setShowExportMenu((prev) => !prev)}
+                        disabled={loading || Boolean(exportingFormat) || allPerformanceCards.length === 0}
+                        aria-haspopup="menu"
+                        aria-expanded={showExportMenu}
+                        className="min-h-[38px] px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs sm:text-sm font-semibold rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>
+                            {exportingFormat === 'pdf'
+                                ? 'Menyiapkan PDF...'
+                                : exportingFormat === 'png'
+                                ? 'Menyiapkan PNG...'
+                                : 'Download'}
+                        </span>
+                        <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${showExportMenu ? 'rotate-180' : ''}`} />
+                    </button>
+
+                    {showExportMenu && (
+                        <div
+                            role="menu"
+                            className="absolute right-0 mt-2 w-56 rounded-xl bg-white border border-slate-200 shadow-lg py-1.5 z-30"
+                        >
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => handleExport('png')}
+                                className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3 transition-colors"
+                            >
+                                <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center shrink-0">
+                                    <FileImage className="w-4 h-4" />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-semibold text-slate-900">Download PNG</p>
+                                    <p className="text-[11px] text-slate-500">Gambar HD Landscape</p>
+                                </div>
+                            </button>
+                            <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => handleExport('pdf')}
+                                className="w-full px-3.5 py-2.5 text-left hover:bg-slate-50 flex items-center gap-3 transition-colors"
+                            >
+                                <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                                    <FileText className="w-4 h-4" />
+                                </div>
+                                <div>
+                                    <p className="text-xs font-semibold text-slate-900">Download PDF</p>
+                                    <p className="text-[11px] text-slate-500">Dokumen A4 Landscape</p>
+                                </div>
+                            </button>
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            <div className="space-y-6 sm:space-y-8 bg-slate-50 rounded-xl p-2 sm:p-4">
+                {/* Summary Header Stamp */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <div>
+                        <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
+                            <BarChart3 className="w-5 h-5 text-teal-700" />
+                            <span>Ringkasan Kinerja Cabang</span>
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                            KCP Jakarta Tempo Pavillion 2 · Area Jakarta Saharjo · Satuan Rp Juta
+                        </p>
+                    </div>
                     {latestPeriod && (
-                        <span className="text-xs text-slate-500 font-mono tabular-nums">
+                        <span className="text-xs font-semibold text-teal-800 font-mono tabular-nums">
                             Periode · {latestPeriod}
                         </span>
                     )}
                 </div>
 
-                {loading ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                        {Array.from({ length: 5 }).map((_, idx) => (
-                            <div key={idx} className="bg-white border border-slate-200 rounded-xl p-5 animate-pulse">
-                                <div className="h-4 w-20 bg-slate-200 rounded mb-4" />
-                                <div className="h-7 w-28 bg-slate-200 rounded mb-3" />
-                                <div className="h-3 w-full bg-slate-100 rounded" />
+                {/* All Performance Cards (2 columns on mobile) */}
+                <section>
+                    {loading ? (
+                        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
+                            {Array.from({ length: 6 }).map((_, idx) => (
+                                <div key={idx} className="bg-white border border-slate-200 rounded-xl p-3 sm:p-5 animate-pulse">
+                                    <div className="h-3.5 w-16 sm:w-20 bg-slate-200 rounded mb-3 sm:mb-4" />
+                                    <div className="h-6 sm:h-7 w-20 sm:w-28 bg-slate-200 rounded mb-2.5 sm:mb-3" />
+                                    <div className="h-3 w-full bg-slate-100 rounded" />
+                                </div>
+                            ))}
+                        </div>
+                    ) : allPerformanceCards.length === 0 ? (
+                        <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 text-center">
+                            <p className="text-sm font-medium text-slate-700">Belum ada data kinerja cabang.</p>
+                            <p className="text-xs text-slate-500 mt-1">Tambahkan data periode pertama melalui menu Input Data.</p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-4">
+                            {allPerformanceCards.map((item, index) => (
+                                <div
+                                    key={index}
+                                    className="bg-white rounded-xl border border-slate-200 p-3 sm:p-5 hover:border-slate-300 transition-colors flex flex-col justify-between"
+                                >
+                                    <div>
+                                        <div className="flex items-start justify-between gap-1.5 mb-2 sm:mb-3">
+                                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                                <div className={`shrink-0 ${
+                                                    item.type === 'npf'
+                                                        ? 'text-red-600'
+                                                        : item.type === 'tabungan_khusus'
+                                                        ? 'text-blue-600'
+                                                        : 'text-teal-700'
+                                                }`}>
+                                                    {item.icon}
+                                                </div>
+                                                <h4 className="text-xs sm:text-sm font-semibold text-slate-900 leading-tight">{item.name}</h4>
+                                            </div>
+                                            {item.achievement && item.achievement !== '-' && (
+                                                <span className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums shrink-0 ${
+                                                    getAchievementColor(item.achievement)
+                                                }`}>
+                                                    {item.achievement}
+                                                </span>
+                                            )}
+                                            {item.ratioLabel && (
+                                                <span className="text-[11px] sm:text-xs font-mono font-semibold tabular-nums shrink-0 text-slate-600">
+                                                    {item.ratioLabel}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <p className="text-lg sm:text-2xl font-bold font-mono tabular-nums text-slate-900 mb-2.5 sm:mb-3">
+                                            {item.value}
+                                        </p>
+                                    </div>
+
+                                    {item.type !== 'tabungan_khusus' && (
+                                        <div className="pt-2.5 sm:pt-3 border-t border-slate-100 space-y-1 sm:space-y-1.5 text-[11px] sm:text-xs">
+                                            <div className="flex justify-between items-center gap-1">
+                                                <span className="text-slate-500">MTD</span>
+                                                <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
+                                                    <span>{item.mtd}</span>
+                                                    <span className={getTrendColor(item.mtdRaw, item.inverseTrend)}>
+                                                        {getTrendIcon(item.mtdRaw)}
+                                                    </span>
+                                                </div>
+                                            </div>
+
+                                            <div className="flex justify-between items-center gap-1">
+                                                <span className="text-slate-500">YTD</span>
+                                                <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
+                                                    <span>{item.ytd}</span>
+                                                    <span className={getTrendColor(item.ytdRaw, item.inverseTrend)}>
+                                                        {getTrendIcon(item.ytdRaw)}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </section>
+
+                {/* All Pie Charts (2 columns on mobile, 4 on desktop) */}
+                <section>
+                    <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-3 sm:mb-4 flex items-center gap-2">
+                        <PieChart className="w-5 h-5 text-teal-700" />
+                        <span>Ringkasan Komposisi Terkini</span>
+                    </h3>
+
+                    <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
+                        {pieChartsData.map((chart, index) => (
+                            <div key={index} className="bg-white rounded-xl border border-slate-200 p-3 sm:p-5 flex flex-col">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 sm:gap-2 mb-3 sm:mb-4">
+                                    <h4 className="text-xs sm:text-sm font-semibold text-slate-900 flex items-center gap-1.5 sm:gap-2 leading-tight">
+                                        <PieChart className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${chart.iconColor}`} />
+                                        <span>{chart.title}</span>
+                                    </h4>
+                                    <span className="text-[11px] sm:text-xs font-mono text-slate-500 tabular-nums">
+                                        {chart.period}
+                                    </span>
+                                </div>
+
+                                <div className="flex flex-col items-center flex-1">
+                                    <div className="relative w-20 h-20 sm:w-28 sm:h-28 mb-3 sm:mb-4">
+                                        {chart.data && chart.totalValue > 0 ? (
+                                            <>
+                                                <svg className="w-full h-full" viewBox="0 0 100 100">
+                                                    {(() => {
+                                                        let accumulatedOffset = 0;
+                                                        return chart.segments.map((seg, idx) => {
+                                                            const percent = chart.totalValue > 0 ? (seg.value / chart.totalValue) * 100 : 0;
+                                                            const strokeLength = (percent / 100) * 251.2;
+                                                            const segment = (
+                                                                <circle
+                                                                    key={idx}
+                                                                    cx="50"
+                                                                    cy="50"
+                                                                    r="40"
+                                                                    fill="transparent"
+                                                                    stroke={seg.color}
+                                                                    strokeWidth="18"
+                                                                    strokeDasharray={`${strokeLength} 251.2`}
+                                                                    strokeDashoffset={`${-accumulatedOffset}`}
+                                                                    transform="rotate(-90 50 50)"
+                                                                />
+                                                            );
+                                                            accumulatedOffset += strokeLength;
+                                                            return segment;
+                                                        });
+                                                    })()}
+                                                    <circle cx="50" cy="50" r="31" fill="white" />
+                                                </svg>
+                                                <div className="absolute inset-0 flex items-center justify-center">
+                                                    <div className="text-center">
+                                                        <p className="text-[11px] sm:text-sm font-bold font-mono tabular-nums text-slate-900 leading-tight">
+                                                            {chart.formatValue(chart.totalValue)}
+                                                        </p>
+                                                        <p className="text-[9px] sm:text-[11px] text-slate-500">Total</p>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div className="w-full h-full rounded-full bg-slate-100 flex items-center justify-center">
+                                                <div className="text-center">
+                                                    <p className="text-[11px] sm:text-sm font-bold font-mono text-slate-900">0</p>
+                                                    <p className="text-[9px] sm:text-[11px] text-slate-500">Total</p>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {/* Legend */}
+                                    <div className="w-full divide-y divide-slate-100 text-[11px] sm:text-xs">
+                                        {chart.segments.map((seg, idx) => (
+                                            <div key={idx} className="py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span
+                                                        className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-sm shrink-0"
+                                                        style={{ backgroundColor: seg.color }}
+                                                    />
+                                                    <span className="text-slate-700 leading-tight">{seg.name}</span>
+                                                </div>
+                                                <div className="flex items-center gap-1.5 sm:gap-2 font-mono tabular-nums shrink-0 ml-auto">
+                                                    <span className="font-medium text-slate-900">
+                                                        {chart.formatValue(seg.value)}
+                                                    </span>
+                                                    <span className="text-slate-400 text-[10px] sm:text-xs sm:w-11 text-right">
+                                                        {chart.totalValue > 0
+                                                            ? `${((seg.value / chart.totalValue) * 100).toFixed(1)}%`
+                                                            : '0.0%'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
                             </div>
                         ))}
                     </div>
-                ) : allPerformanceCards.length === 0 ? (
-                    <div className="bg-white border border-slate-200 rounded-xl p-8 text-center">
-                        <p className="text-sm font-medium text-slate-700">Belum ada data kinerja cabang.</p>
-                        <p className="text-xs text-slate-500 mt-1">Tambahkan data periode pertama melalui menu Input Data.</p>
+                </section>
+            </div>
+
+            {/* Dedicated Fixed-Width Landscape Sheet (1480px) mounted only while exporting */}
+            {exportingFormat && (
+            <div
+                aria-hidden="true"
+                style={{
+                    position: 'fixed',
+                    left: 0,
+                    top: 0,
+                    width: '100%',
+                    height: 0,
+                    overflow: 'hidden',
+                    zIndex: -50,
+                    pointerEvents: 'none'
+                }}
+            >
+                <div
+                    ref={landscapeExportRef}
+                    style={{ width: '1480px', fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' }}
+                    className="bg-slate-50 p-7 space-y-5 select-none text-slate-900"
+                >
+                {/* Landscape Header Banner */}
+                <div className="bg-[#0B2B26] text-white rounded-2xl px-6 py-4 flex items-center justify-between border border-teal-900/60">
+                    <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-10 rounded-xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center text-teal-200 shrink-0">
+                            <BarChart3 className="w-5 h-5" />
+                        </div>
+                        <div>
+                            <h3 className="text-lg font-bold tracking-tight text-white">
+                                Ringkasan Kinerja Cabang · KCP Jakarta Tempo Pavillion 2
+                            </h3>
+                            <p className="text-xs text-teal-100/80 mt-0.5">
+                                Area Jakarta Saharjo · Monitoring Kinerja Harian &amp; Realisasi · Satuan Rp Juta
+                            </p>
+                        </div>
                     </div>
-                ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-                        {allPerformanceCards.map((item, index) => (
-                            <div
-                                key={index}
-                                className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 hover:border-slate-300 transition-colors"
-                            >
-                                <div className="flex items-center justify-between gap-2 mb-3">
-                                    <div className="flex items-center gap-2 min-w-0">
+                    {latestPeriod && (
+                        <div className="px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-right shrink-0">
+                            <p className="text-[10px] uppercase tracking-wider text-teal-200/80 font-semibold">
+                                Periode Laporan
+                            </p>
+                            <p className="text-sm font-bold font-mono tabular-nums text-white mt-0.5">
+                                {latestPeriod}
+                            </p>
+                        </div>
+                    )}
+                </div>
+
+                {/* 18 KPI Cards in Clean 6x3 Landscape Matrix (No Truncated Labels) */}
+                <div className="grid grid-cols-6 gap-3">
+                    {allPerformanceCards.map((item, index) => (
+                        <div
+                            key={index}
+                            className="bg-white rounded-xl border border-slate-200 px-3.5 py-3 flex flex-col justify-between min-h-[124px]"
+                        >
+                            <div>
+                                <div className="flex items-start justify-between gap-2 mb-2">
+                                    <div className="flex items-center gap-1.5 min-w-0">
                                         <div className={`shrink-0 ${
                                             item.type === 'npf'
                                                 ? 'text-red-600'
@@ -932,148 +1143,154 @@ const DashboardSummary = () => {
                                         }`}>
                                             {item.icon}
                                         </div>
-                                        <h4 className="text-sm font-semibold text-slate-900 truncate">{item.name}</h4>
+                                        <h4 className="text-[13px] font-semibold text-slate-900 leading-snug whitespace-normal">
+                                            {item.name}
+                                        </h4>
                                     </div>
                                     {item.achievement && item.achievement !== '-' && (
-                                        <span className={`text-xs font-mono font-semibold tabular-nums shrink-0 ${
+                                        <span className={`text-[11px] font-mono font-bold tabular-nums shrink-0 ${
                                             getAchievementColor(item.achievement)
                                         }`}>
                                             {item.achievement}
                                         </span>
                                     )}
-                                </div>
-
-                                <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 mb-3">
-                                    {item.value}
-                                </p>
-
-                                {item.type !== 'tabungan_khusus' && (
-                                    <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-slate-500">MTD</span>
-                                            <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
-                                                <span>{item.mtd}</span>
-                                                <span className={getTrendColor(item.mtdTrend === 'up' ? 1 : -1)}>
-                                                    {getTrendIcon(item.mtdTrend === 'up' ? 1 : -1)}
-                                                </span>
-                                            </div>
-                                        </div>
-
-                                        <div className="flex justify-between items-center">
-                                            <span className="text-slate-500">YTD</span>
-                                            <div className="flex items-center gap-1 font-mono tabular-nums font-medium text-slate-800">
-                                                <span>{item.ytd}</span>
-                                                <span className={getTrendColor(item.ytdTrend === 'up' ? 1 : -1)}>
-                                                    {getTrendIcon(item.ytdTrend === 'up' ? 1 : -1)}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </section>
-
-            {/* All Pie Charts (4 pie charts) */}
-            <section>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
-                    <PieChart className="w-5 h-5 text-teal-700" />
-                    <span>Ringkasan Komposisi Terkini</span>
-                </h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    {pieChartsData.map((chart, index) => (
-                        <div key={index} className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col">
-                            <div className="flex items-center justify-between gap-2 mb-4">
-                                <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-                                    <PieChart className={`w-4 h-4 ${chart.iconColor}`} />
-                                    <span>{chart.title}</span>
-                                </h4>
-                                <span className="text-xs font-mono text-slate-500 tabular-nums">
-                                    {chart.period}
-                                </span>
-                            </div>
-
-                            <div className="flex flex-col items-center flex-1">
-                                <div className="relative w-28 h-28 mb-4">
-                                    {chart.data && chart.totalValue > 0 ? (
-                                        <>
-                                            <svg className="w-full h-full" viewBox="0 0 100 100">
-                                                {(() => {
-                                                    let accumulatedOffset = 0;
-                                                    return chart.segments.map((seg, idx) => {
-                                                        const percent = chart.totalValue > 0 ? (seg.value / chart.totalValue) * 100 : 0;
-                                                        const strokeLength = (percent / 100) * 251.2;
-                                                        const segment = (
-                                                            <circle
-                                                                key={idx}
-                                                                cx="50"
-                                                                cy="50"
-                                                                r="40"
-                                                                fill="transparent"
-                                                                stroke={seg.color}
-                                                                strokeWidth="18"
-                                                                strokeDasharray={`${strokeLength} 251.2`}
-                                                                strokeDashoffset={`${-accumulatedOffset}`}
-                                                                transform="rotate(-90 50 50)"
-                                                            />
-                                                        );
-                                                        accumulatedOffset += strokeLength;
-                                                        return segment;
-                                                    });
-                                                })()}
-                                                <circle cx="50" cy="50" r="31" fill="white" />
-                                            </svg>
-                                            <div className="absolute inset-0 flex items-center justify-center">
-                                                <div className="text-center">
-                                                    <p className="text-sm font-bold font-mono tabular-nums text-slate-900">
-                                                        {chart.formatValue(chart.totalValue)}
-                                                    </p>
-                                                    <p className="text-[11px] text-slate-500">Total</p>
-                                                </div>
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <div className="w-full h-full rounded-full bg-slate-100 flex items-center justify-center">
-                                            <div className="text-center">
-                                                <p className="text-sm font-bold font-mono text-slate-900">0</p>
-                                                <p className="text-[11px] text-slate-500">Total</p>
-                                            </div>
-                                        </div>
+                                    {item.ratioLabel && (
+                                        <span className="text-[11px] font-mono font-bold tabular-nums shrink-0 text-slate-600">
+                                            {item.ratioLabel}
+                                        </span>
                                     )}
                                 </div>
 
-                                {/* Legend */}
-                                <div className="w-full divide-y divide-slate-100 text-xs">
-                                    {chart.segments.map((seg, idx) => (
-                                        <div key={idx} className="py-2 flex items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <span
-                                                    className="w-2.5 h-2.5 rounded-sm shrink-0"
-                                                    style={{ backgroundColor: seg.color }}
-                                                />
-                                                <span className="text-slate-700 truncate">{seg.name}</span>
-                                            </div>
-                                            <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
-                                                <span className="font-medium text-slate-900">
-                                                    {chart.formatValue(seg.value)}
-                                                </span>
-                                                <span className="text-slate-400 w-11 text-right">
-                                                    {chart.totalValue > 0
-                                                        ? `${((seg.value / chart.totalValue) * 100).toFixed(1)}%`
-                                                        : '0.0%'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
+                                <p className="text-xl font-bold font-mono tabular-nums text-slate-900 leading-tight mb-2">
+                                    {item.value}
+                                </p>
                             </div>
+
+                            {item.type !== 'tabungan_khusus' && (
+                                <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px]">
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-slate-500 font-medium">MTD</span>
+                                        <div className="flex items-center gap-1 font-mono tabular-nums font-semibold text-slate-800">
+                                            <span>{item.mtd}</span>
+                                            <span className={getTrendColor(item.mtdRaw, item.inverseTrend)}>
+                                                {getTrendIcon(item.mtdRaw)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-slate-500 font-medium">YTD</span>
+                                        <div className="flex items-center gap-1 font-mono tabular-nums font-semibold text-slate-800">
+                                            <span>{item.ytd}</span>
+                                            <span className={getTrendColor(item.ytdRaw, item.inverseTrend)}>
+                                                {getTrendIcon(item.ytdRaw)}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>
-            </section>
+
+                {/* 4 Composition Donut Cards in 1 Horizontal Row */}
+                <div>
+                    <h4 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+                        <PieChart className="w-4 h-4 text-teal-700" />
+                        <span>Ringkasan Komposisi Terkini</span>
+                    </h4>
+                    <div className="grid grid-cols-4 gap-4">
+                        {pieChartsData.map((chart, index) => (
+                            <div key={index} className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col">
+                                <div className="flex items-center justify-between gap-2 mb-3">
+                                    <h5 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                                        <PieChart className={`w-4 h-4 shrink-0 ${chart.iconColor}`} />
+                                        <span>{chart.title}</span>
+                                    </h5>
+                                    <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
+                                        {chart.period}
+                                    </span>
+                                </div>
+
+                                <div className="flex items-center gap-4 flex-1">
+                                    <div className="relative w-24 h-24 shrink-0">
+                                        {chart.data && chart.totalValue > 0 ? (
+                                            <>
+                                                <svg className="w-full h-full" viewBox="0 0 100 100">
+                                                    {(() => {
+                                                        let accumulatedOffset = 0;
+                                                        return chart.segments.map((seg, idx) => {
+                                                            const percent = chart.totalValue > 0 ? (seg.value / chart.totalValue) * 100 : 0;
+                                                            const strokeLength = (percent / 100) * 251.2;
+                                                            const segment = (
+                                                                <circle
+                                                                    key={idx}
+                                                                    cx="50"
+                                                                    cy="50"
+                                                                    r="40"
+                                                                    fill="transparent"
+                                                                    stroke={seg.color}
+                                                                    strokeWidth="18"
+                                                                    strokeDasharray={`${strokeLength} 251.2`}
+                                                                    strokeDashoffset={`${-accumulatedOffset}`}
+                                                                    transform="rotate(-90 50 50)"
+                                                                />
+                                                            );
+                                                            accumulatedOffset += strokeLength;
+                                                            return segment;
+                                                        });
+                                                    })()}
+                                                    <circle cx="50" cy="50" r="31" fill="white" />
+                                                </svg>
+                                                <div className="absolute inset-0 flex items-center justify-center">
+                                                    <div className="text-center">
+                                                        <p className="text-xs font-bold font-mono tabular-nums text-slate-900">
+                                                            {chart.formatValue(chart.totalValue)}
+                                                        </p>
+                                                        <p className="text-[10px] text-slate-500">Total</p>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <div className="w-full h-full rounded-full bg-slate-100 flex items-center justify-center">
+                                                <div className="text-center">
+                                                    <p className="text-xs font-bold font-mono text-slate-900">0</p>
+                                                    <p className="text-[10px] text-slate-500">Total</p>
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="flex-1 divide-y divide-slate-100 text-[11px]">
+                                        {chart.segments.map((seg, idx) => (
+                                            <div key={idx} className="py-1.5 flex items-center justify-between gap-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span
+                                                        className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                                        style={{ backgroundColor: seg.color }}
+                                                    />
+                                                    <span className="text-slate-700 whitespace-nowrap">{seg.name}</span>
+                                                </div>
+                                                <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                                                    <span className="font-semibold text-slate-900">
+                                                        {chart.formatValue(seg.value)}
+                                                    </span>
+                                                    <span className="text-slate-500 w-10 text-right">
+                                                        {chart.totalValue > 0
+                                                            ? `${((seg.value / chart.totalValue) * 100).toFixed(1)}%`
+                                                            : '0.0%'}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                </div>
+            </div>
+            )}
 
             {/* Error Display */}
             {error && (

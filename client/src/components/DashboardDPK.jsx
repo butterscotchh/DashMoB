@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import authService from '../services/auth';
 import { 
   DollarSign, 
@@ -16,6 +15,7 @@ import {
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
+import { sortByPeriodAsc, getYtdBaselineItem } from '../utils/periodUtils';
 
 const DashboardDPK = ({ user, dashboardData }) => {
     const [dpkLoading, setDpkLoading] = useState(false);
@@ -66,10 +66,7 @@ const DashboardDPK = ({ user, dashboardData }) => {
 
     // Process DPK data
     const processDPKData = (dataFromBackend) => {
-        const sortedData = [...dataFromBackend].sort((a, b) => {
-            const periods = { 'Dec-24': 1, 'Oct-25': 2, 'Nov-25': 3, '31-Dec': 4 };
-            return (periods[a.period] || 5) - (periods[b.period] || 5);
-        });
+        const sortedData = sortByPeriodAsc(dataFromBackend);
 
         const historicalData = sortedData.map(item => ({
             period: item.period,
@@ -87,45 +84,46 @@ const DashboardDPK = ({ user, dashboardData }) => {
             target_casa_percentage: toNumber(item.target_casa_percentage)
         }));
 
-        const selectedPeriodData = historicalData.find(item => item.period === selectedPeriod);
-        const oldestPeriodData = historicalData[0];
+        const effectivePeriod = selectedPeriod || (historicalData.length > 0 ? historicalData[historicalData.length - 1].period : '');
+        const selectedPeriodData = historicalData.find(item => item.period === effectivePeriod);
+        const baselinePeriodData = effectivePeriod ? getYtdBaselineItem(historicalData, effectivePeriod) : null;
         
         let targetData = [];
         
-        if (selectedPeriodData && oldestPeriodData) {
+        if (selectedPeriodData && baselinePeriodData) {
             targetData = [
                 { 
                     name: 'DPK', 
                     target: selectedPeriodData.target_dpk, 
-                    position: oldestPeriodData.dpk + selectedPeriodData.target_dpk,
+                    position: baselinePeriodData.dpk + selectedPeriodData.target_dpk,
                     achievement: 100,
                     gap: selectedPeriodData.target_dpk
                 },
                 { 
                     name: 'Tabungan', 
                     target: selectedPeriodData.target_tabungan, 
-                    position: oldestPeriodData.tabungan + selectedPeriodData.target_tabungan,
+                    position: baselinePeriodData.tabungan + selectedPeriodData.target_tabungan,
                     achievement: 100,
                     gap: selectedPeriodData.target_tabungan
                 },
                 { 
                     name: 'Giro', 
                     target: selectedPeriodData.target_giro, 
-                    position: oldestPeriodData.giro + selectedPeriodData.target_giro,
+                    position: baselinePeriodData.giro + selectedPeriodData.target_giro,
                     achievement: 100,
                     gap: selectedPeriodData.target_giro
                 },
                 { 
                     name: 'Deposito', 
                     target: selectedPeriodData.target_deposito, 
-                    position: oldestPeriodData.deposito + selectedPeriodData.target_deposito,
+                    position: baselinePeriodData.deposito + selectedPeriodData.target_deposito,
                     achievement: 100,
                     gap: selectedPeriodData.target_deposito
                 },
                 { 
                     name: 'CASA', 
                     target: selectedPeriodData.target_casa, 
-                    position: oldestPeriodData.casa + selectedPeriodData.target_casa,
+                    position: baselinePeriodData.casa + selectedPeriodData.target_casa,
                     achievement: 100,
                     gap: selectedPeriodData.target_casa
                 }
@@ -162,21 +160,21 @@ const DashboardDPK = ({ user, dashboardData }) => {
         };
     };
 
-    // Hitung YTD
+    // Hitung YTD (dibandingkan akhir Desember tahun sebelumnya)
     const calculateYTD = () => {
         if (dpkData.historical.length === 0) return { dpk: 0, tabungan: 0, giro: 0, deposito: 0, casa: 0 };
         
         const currentData = dpkData.historical.find(item => item.period === selectedPeriod);
-        const oldestData = dpkData.historical[0];
+        const baselineData = currentData ? getYtdBaselineItem(dpkData.historical, currentData.period) : null;
         
-        if (!currentData || !oldestData) return { dpk: 0, tabungan: 0, giro: 0, deposito: 0, casa: 0 };
+        if (!currentData || !baselineData) return { dpk: 0, tabungan: 0, giro: 0, deposito: 0, casa: 0 };
         
         return {
-            dpk: currentData.dpk - oldestData.dpk,
-            tabungan: currentData.tabungan - oldestData.tabungan,
-            giro: currentData.giro - oldestData.giro,
-            deposito: currentData.deposito - oldestData.deposito,
-            casa: currentData.casa - oldestData.casa
+            dpk: currentData.dpk - baselineData.dpk,
+            tabungan: currentData.tabungan - baselineData.tabungan,
+            giro: currentData.giro - baselineData.giro,
+            deposito: currentData.deposito - baselineData.deposito,
+            casa: currentData.casa - baselineData.casa
         };
     };
 
@@ -351,8 +349,8 @@ else if (inBillion >= 10) {
             mtd: formatForPerformanceCard(mtdData.dpk),
             ytd: formatForPerformanceCard(ytdData.dpk),
             achievement: '100%',
-            mtdTrend: mtdData.dpk >= 0 ? 'up' : 'down',  // <-- Trend MTD
-            ytdTrend: ytdData.dpk >= 0 ? 'up' : 'down',  // <-- Trend YTD
+            mtdRaw: mtdData.dpk,
+            ytdRaw: ytdData.dpk,
             color: 'from-blue-500 to-blue-600'
         },
         {
@@ -362,8 +360,8 @@ else if (inBillion >= 10) {
             mtd: formatForPerformanceCard(mtdData.casa),
             ytd: formatForPerformanceCard(ytdData.casa),
             achievement: '100%',
-            mtdTrend: mtdData.casa >= 0 ? 'up' : 'down',
-            ytdTrend: ytdData.casa >= 0 ? 'up' : 'down',
+            mtdRaw: mtdData.casa,
+            ytdRaw: ytdData.casa,
             color: 'from-emerald-500 to-emerald-600'
         },
         {
@@ -373,8 +371,8 @@ else if (inBillion >= 10) {
             mtd: formatForPerformanceCard(mtdData.tabungan),
             ytd: formatForPerformanceCard(ytdData.tabungan),
             achievement: '100%',
-            mtdTrend: mtdData.tabungan >= 0 ? 'up' : 'down',
-            ytdTrend: ytdData.tabungan >= 0 ? 'up' : 'down',
+            mtdRaw: mtdData.tabungan,
+            ytdRaw: ytdData.tabungan,
             color: 'from-violet-500 to-violet-600'
         },
         {
@@ -384,8 +382,8 @@ else if (inBillion >= 10) {
             mtd: formatForPerformanceCard(mtdData.giro),
             ytd: formatForPerformanceCard(ytdData.giro),
             achievement: '100%',
-            mtdTrend: mtdData.giro >= 0 ? 'up' : 'down',
-            ytdTrend: ytdData.giro >= 0 ? 'up' : 'down',
+            mtdRaw: mtdData.giro,
+            ytdRaw: ytdData.giro,
             color: 'from-amber-500 to-amber-600'
         },
         {
@@ -395,8 +393,8 @@ else if (inBillion >= 10) {
             mtd: formatForPerformanceCard(mtdData.deposito),
             ytd: formatForPerformanceCard(ytdData.deposito),
             achievement: '100%',
-            mtdTrend: mtdData.deposito >= 0 ? 'up' : 'down',
-            ytdTrend: ytdData.deposito >= 0 ? 'up' : 'down',
+            mtdRaw: mtdData.deposito,
+            ytdRaw: ytdData.deposito,
             color: 'from-rose-500 to-rose-600'
         }
     ];
@@ -407,40 +405,36 @@ else if (inBillion >= 10) {
     return (
         <>
             {/* Period Selector */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="mb-8"
-            >
-                <div className="bg-white rounded-2xl shadow-lg p-6">
-                    <div className="flex items-center justify-between mb-6">
-                        <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                            <BarChart3 className="w-6 h-6 mr-3 text-emerald-500" />
-                            Dashboard Period DPK
+            <div className="mb-5 sm:mb-8">
+                <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg p-3.5 sm:p-6">
+                    <div className="flex items-center justify-between gap-2 mb-3 sm:mb-5">
+                        <h2 className="text-base sm:text-xl font-bold text-gray-900 flex items-center gap-2 min-w-0">
+                            <BarChart3 className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 shrink-0" />
+                            <span className="truncate">Dashboard Period DPK</span>
                         </h2>
-                        <div className="flex items-center space-x-2">
-                            <div className="text-sm text-gray-500">
+                        <div className="flex items-center gap-2 shrink-0">
+                            <div className="hidden sm:block text-sm text-gray-500">
                                 Pilih periode untuk melihat data
                             </div>
                             <button
                                 onClick={handleRefreshDPK}
-                                className="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
+                                aria-label="Refresh data DPK"
+                                className="inline-flex items-center justify-center p-2 sm:px-3 sm:py-1.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500"
                                 disabled={dpkLoading}
                             >
                                 <RefreshCw className={`w-4 h-4 ${dpkLoading ? 'animate-spin' : ''}`} />
                             </button>
                         </div>
                     </div>
-                    <div className="flex flex-wrap gap-3">
+                    <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-3">
                         {dpkData.historical.map((item) => (
                             <button
                                 key={item.period}
                                 onClick={() => setSelectedPeriod(item.period)}
-                                className={`px-6 py-3 rounded-xl text-sm font-medium transition-all duration-300 ${
+                                className={`px-3 py-2 sm:px-5 sm:py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-medium text-center transition-all duration-200 whitespace-nowrap ${
                                     selectedPeriod === item.period
-                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-lg'
-                                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200 hover:shadow-md'
+                                        ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md sm:shadow-lg'
+                                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                                 }`}
                             >
                                 {item.period}
@@ -448,22 +442,17 @@ else if (inBillion >= 10) {
                         ))}
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
             {/* Performance Cards */}
-<motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ delay: 0.2 }}
-    className="mb-8"
->
-    <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
-        <LineChart className="w-6 h-6 mr-3 text-emerald-500" />
-        Kinerja DPK {selectedPeriod}
+<div className="mb-5 sm:mb-8">
+    <h2 className="text-base sm:text-xl font-bold text-gray-900 mb-3 sm:mb-6 flex items-center gap-2">
+        <LineChart className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 shrink-0" />
+        <span>Kinerja DPK {selectedPeriod}</span>
     </h2>
     
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 sm:gap-6">
+        <div className="lg:col-span-3 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 lg:gap-6">
             {performanceCards.map((item, index) => {
                 let achievementPercentage = item.achievement;
                 
@@ -503,45 +492,47 @@ else if (inBillion >= 10) {
                 return (
                     <div 
                         key={index} 
-                        className="bg-white rounded-2xl shadow-lg border border-gray-100 hover:shadow-xl transition-shadow duration-300"
+                        className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-gray-100 hover:shadow-xl transition-shadow duration-300 overflow-hidden flex flex-col justify-between"
                     >
-                        <div className={`h-2 bg-gradient-to-r ${item.color}`}></div>
-                        <div className="p-6">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="flex items-center">
-                                    <div className="p-2 rounded-lg bg-gray-100 mr-3">
-                                        <div className="text-emerald-500">
-                                            {item.icon}
+                        <div className={`h-1.5 sm:h-2 bg-gradient-to-r ${item.color}`}></div>
+                        <div className="p-3 sm:p-5 lg:p-6 flex-1 flex flex-col justify-between">
+                            <div>
+                                <div className="flex justify-between items-start gap-1.5 mb-2.5 sm:mb-4">
+                                    <div className="flex items-center min-w-0">
+                                        <div className="p-1.5 sm:p-2 rounded-lg bg-gray-100 mr-1.5 sm:mr-3 shrink-0">
+                                            <div className="text-emerald-500">
+                                                {item.icon}
+                                            </div>
                                         </div>
+                                        <h3 className="text-xs sm:text-base lg:text-lg font-bold text-gray-900 leading-tight">{item.name}</h3>
                                     </div>
-                                    <h3 className="text-lg font-bold text-gray-900">{item.name}</h3>
+                                    <span className={`inline-flex items-center px-1.5 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-medium shrink-0 tabular-nums ${
+                                        getAchievementColor(achievementPercentage)
+                                    }`}>
+                                        {achievementPercentage}
+                                    </span>
                                 </div>
-                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                                    getAchievementColor(achievementPercentage)
-                                }`}>
-                                    {achievementPercentage}
-                                </span>
+                                
+                                <p className="text-lg sm:text-2xl font-bold text-gray-900 mb-2.5 sm:mb-4 tabular-nums">{item.value}</p>
                             </div>
                             
-                            <p className="text-2xl font-bold text-gray-900 mb-4">{item.value}</p>
-                            
-                            <div className="space-y-2">
-                                <div className="flex justify-between items-center">
-                                    <span className="text-sm text-gray-600">MTD:</span>
-                                    <div className="flex items-center">
+                            <div className="space-y-1.5 sm:space-y-2 text-xs sm:text-sm">
+                                <div className="flex justify-between items-center gap-1">
+                                    <span className="text-gray-600">MTD:</span>
+                                    <div className="flex items-center tabular-nums">
                                         <span className="font-medium text-gray-900">{item.mtd}</span>
-                                        <span className={`ml-2 ${getTrendColor(item.mtdTrend === 'up' ? 1 : -1)}`}>
-                                            {getTrendIcon(item.mtdTrend === 'up' ? 1 : -1)}
+                                        <span className={`ml-1 sm:ml-2 ${getTrendColor(item.mtdRaw)}`}>
+                                            {getTrendIcon(item.mtdRaw)}
                                         </span>
                                     </div>
                                 </div>
                                 
-                                <div className="flex justify-between items-center">
-                                    <span className="text-sm text-gray-600">YTD:</span>
-                                    <div className="flex items-center">
+                                <div className="flex justify-between items-center gap-1">
+                                    <span className="text-gray-600">YTD:</span>
+                                    <div className="flex items-center tabular-nums">
                                         <span className="font-medium text-gray-900">{item.ytd}</span>
-                                        <span className={`ml-2 ${getTrendColor(item.ytdTrend === 'up' ? 1 : -1)}`}>
-                                            {getTrendIcon(item.ytdTrend === 'up' ? 1 : -1)}
+                                        <span className={`ml-1 sm:ml-2 ${getTrendColor(item.ytdRaw)}`}>
+                                            {getTrendIcon(item.ytdRaw)}
                                         </span>
                                     </div>
                                 </div>
@@ -553,16 +544,16 @@ else if (inBillion >= 10) {
                     </div>
                     
                     {/* Pie Chart */}
-                    <div className="bg-white rounded-2xl shadow-lg border border-gray-100">
-                        <div className="h-2 bg-gradient-to-r from-blue-500 to-blue-600"></div>
-                        <div className="p-6">
-                            <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-                                <PieChart className="w-5 h-5 mr-2 text-blue-500" />
-                                Komposisi DPK
+                    <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+                        <div className="h-1.5 sm:h-2 bg-gradient-to-r from-blue-500 to-blue-600"></div>
+                        <div className="p-3.5 sm:p-6">
+                            <h3 className="text-base sm:text-lg font-bold text-gray-900 mb-3 sm:mb-4 flex items-center gap-2">
+                                <PieChart className="w-4 h-4 sm:w-5 sm:h-5 text-blue-500 shrink-0" />
+                                <span>Komposisi DPK</span>
                             </h3>
                             
                             <div className="flex flex-col items-center">
-                                <div className="relative w-32 h-32 mb-4">
+                                <div className="relative w-24 h-24 sm:w-32 sm:h-32 mb-3 sm:mb-4">
                                     {(() => {
                                         const periodData = dpkData.historical.find(hist => hist.period === selectedPeriod);
                                         
@@ -710,24 +701,19 @@ else if (inBillion >= 10) {
                         </div>
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
             {/* Tabel Data Historis */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3 }}
-                className="mb-8"
-            >
-                <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100">
-                        <div className="flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                                <DollarSign className="w-6 h-6 mr-3 text-emerald-500" />
-                                Data Historis DPK {selectedPeriod}
+            <div className="mb-5 sm:mb-8">
+                <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg overflow-hidden">
+                    <div className="px-3.5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100">
+                        <div className="flex justify-between items-center gap-2">
+                            <h2 className="text-base sm:text-xl font-bold text-gray-900 flex items-center gap-2 min-w-0">
+                                <DollarSign className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 shrink-0" />
+                                <span className="truncate">Data Historis DPK {selectedPeriod}</span>
                             </h2>
-                            <div className="text-sm text-gray-500">
-                                {dpkData.historical.length} periode data
+                            <div className="text-xs sm:text-sm text-gray-500 shrink-0">
+                                {dpkData.historical.length} periode
                             </div>
                         </div>
                     </div>
@@ -736,21 +722,21 @@ else if (inBillion >= 10) {
                         <table className="min-w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                                         Item
                                     </th>
                                     {dpkData.historical.map((item, index) => (
-                                        <th key={index} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        <th key={index} className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                             {item.period}
                                         </th>
                                     ))}
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Growth
                                     </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Δ MTD
                                     </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Δ YTD
                                     </th>
                                 </tr>
@@ -768,44 +754,44 @@ else if (inBillion >= 10) {
                                     if (currentIndex === -1) return null;
                                     
                                     const currentData = dpkData.historical[currentIndex];
-                                    const firstData = dpkData.historical[0];
+                                    const baselineData = getYtdBaselineItem(dpkData.historical, currentData.period);
                                     const previousData = currentIndex > 0 ? dpkData.historical[currentIndex - 1] : null;
                                     
                                     const currentValue = currentData[row.key];
-                                    const firstValue = firstData?.[row.key] || 0;
+                                    const baselineValue = baselineData?.[row.key] || 0;
                                     const previousValue = previousData?.[row.key] || 0;
                                     
-                                    const totalGrowth = firstValue !== 0 ? ((currentValue - firstValue) / firstValue) * 100 : 0;
+                                    const totalGrowth = baselineValue !== 0 ? ((currentValue - baselineValue) / baselineValue) * 100 : 0;
                                     const mtdDelta = previousData ? currentValue - previousValue : 0;
-                                    const ytdDelta = currentValue - firstValue;
+                                    const ytdDelta = baselineData ? currentValue - baselineValue : 0;
 
                                     return (
                                         <tr key={row.key} className="hover:bg-gray-50">
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                            <td className="sticky left-0 z-10 bg-white px-3 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                                                 {row.label}
                                             </td>
                                             {dpkData.historical.map((item, index) => (
-                                                <td key={index} className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                                <td key={index} className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                     {formatNumber(item[row.key])}
                                                 </td>
                                             ))}
-                                            <td className="px-6 py-4 whitespace-nowrap">
-                                                <span className={`inline-flex items-center text-sm ${getTrendColor(totalGrowth)}`}>
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap tabular-nums">
+                                                <span className={`inline-flex items-center text-xs sm:text-sm ${getTrendColor(totalGrowth)}`}>
                                                     {getTrendIcon(totalGrowth)}
                                                     {`${totalGrowth.toFixed(2)}%`}
                                                 </span>
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                 {formatNumber(mtdDelta)}
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                 {formatNumber(ytdDelta)}
                                             </td>
                                         </tr>
                                     );
                                 })}
                                 <tr className="hover:bg-gray-50">
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    <td className="sticky left-0 z-10 bg-white px-3 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                                         % CASA
                                     </td>
                                     {dpkData.historical.map((item, index) => {
@@ -814,36 +800,32 @@ else if (inBillion >= 10) {
                                         const casaPercentage = dpkValue !== 0 ? (casaValue / dpkValue) * 100 : 0;
                                         
                                         return (
-                                            <td key={index} className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                            <td key={index} className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                 {casaPercentage.toFixed(2)}%
                                             </td>
                                         );
                                     })}
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
                 </div>
-            </motion.div>
+            </div>
 
             {/* Tabel Target */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4 }}
-            >
-                <div className="bg-white rounded-2xl shadow-lg overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100">
-                        <div className="flex justify-between items-center">
-                            <h2 className="text-xl font-bold text-gray-900 flex items-center">
-                                <PieChart className="w-6 h-6 mr-3 text-emerald-500" />
-                                TARGET DPK
+            <div>
+                <div className="bg-white rounded-xl sm:rounded-2xl shadow-lg overflow-hidden">
+                    <div className="px-3.5 py-3 sm:px-6 sm:py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-gray-100">
+                        <div className="flex justify-between items-center gap-2">
+                            <h2 className="text-base sm:text-xl font-bold text-gray-900 flex items-center gap-2 min-w-0">
+                                <PieChart className="w-5 h-5 sm:w-6 sm:h-6 text-emerald-500 shrink-0" />
+                                <span className="truncate">TARGET DPK</span>
                             </h2>
-                            <div className="text-sm text-gray-500">
-                                Periode: {selectedPeriod}
+                            <div className="text-xs sm:text-sm text-gray-500 shrink-0">
+                                {selectedPeriod}
                             </div>
                         </div>
                     </div>
@@ -852,17 +834,17 @@ else if (inBillion >= 10) {
                         <table className="min-w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                                 <tr>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider"></th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="sticky left-0 z-10 bg-gray-50 px-3 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">Item</th>
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Growth
                                     </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Posisi
                                     </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         Ach Posisi
                                     </th>
-                                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                    <th className="px-2.5 py-2.5 sm:px-6 sm:py-3 text-left text-[11px] sm:text-xs font-medium text-gray-500 uppercase tracking-wider whitespace-nowrap">
                                         GAP
                                     </th>
                                 </tr>
@@ -892,21 +874,21 @@ else if (inBillion >= 10) {
                                     
                                     return (
                                         <tr key={index} className="hover:bg-gray-50">
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                            <td className="sticky left-0 z-10 bg-white px-3 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                                                 {item.name}
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                 {targetValue > 0 ? formatNumber(targetValue) : '-'}
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900 tabular-nums">
                                                 {formatNumber(positionValue)}
                                             </td>
-                                            <td className="px-6 py-4 whitespace-nowrap">
-                                                <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${getAchievementColor(achievementValue)}`}>
+                                            <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap tabular-nums">
+                                                <span className={`inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-medium ${getAchievementColor(achievementValue)}`}>
                                                     {achievementValue.toFixed(1)}%
                                                 </span>
                                             </td>
-                                            <td className={`px-6 py-4 whitespace-nowrap text-sm font-medium ${
+                                            <td className={`px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium tabular-nums ${
                                                 gapValue < 0 ? 'text-red-600' : 'text-emerald-600'
                                             }`}>
                                                 {gapValue < 0 
@@ -920,11 +902,11 @@ else if (inBillion >= 10) {
                                     );
                                 })}
                                 <tr className="hover:bg-gray-50">
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    <td className="sticky left-0 z-10 bg-white px-3 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-900 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                                         % CASA
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm font-medium text-gray-900 tabular-nums">
                                         {(() => {
                                             const dpkItem = dpkData.targets.find(item => item.name === 'DPK');
                                             const casaItem = dpkData.targets.find(item => item.name === 'CASA');
@@ -936,23 +918,23 @@ else if (inBillion >= 10) {
                                             return '-';
                                         })()}
                                     </td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
-                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
+                                    <td className="px-2.5 py-2.5 sm:px-6 sm:py-4 whitespace-nowrap text-xs sm:text-sm text-gray-900">-</td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
                     
-                    <div className="px-6 py-3 bg-emerald-50 text-xs text-gray-600 border-t border-gray-200">
-                        <div className="flex justify-between items-center">
+                    <div className="px-3.5 py-2.5 sm:px-6 sm:py-3 bg-emerald-50 text-xs text-gray-600 border-t border-gray-200">
+                        <div className="flex justify-between items-center gap-2">
                             <span>Data periode {selectedPeriod}</span>
                             <span className="text-emerald-700 font-medium">
-                                {selectedPeriod === '31-Dec' ? 'Target Akhir Tahun' : 'Target Periode'}
+                                {selectedPeriod && selectedPeriod.startsWith('31-Dec') ? 'Target Akhir Tahun' : 'Target Periode'}
                             </span>
                         </div>
                     </div>
                 </div>
-            </motion.div>
+            </div>
         </>
     );
 };

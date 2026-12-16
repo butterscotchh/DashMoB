@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { 
   Save, 
   RefreshCw, 
@@ -17,6 +16,7 @@ import {
   Trash2
 } from 'lucide-react';
 import authService from '../services/auth';
+import { parsePeriodDate } from '../utils/periodUtils';
 
 const InputNPF = ({ onError }) => {
   const navigate = useNavigate();
@@ -294,12 +294,9 @@ const InputNPF = ({ onError }) => {
   };
 
   const getCustomPeriodLabel = () => {
-    const months = {
-      '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr',
-      '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug',
-      '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec'
-    };
-    return formatPeriodString(customDate.day, customDate.month, customDate.year);
+    const dayNum = parseInt(customDate.day, 10);
+    const dayStr = !isNaN(dayNum) ? String(dayNum).padStart(2, '0') : customDate.day;
+    return formatPeriodString(dayStr, customDate.month, customDate.year);
   };
 
   const validateCustomDate = () => {
@@ -355,7 +352,14 @@ const InputNPF = ({ onError }) => {
 
       let formattedDate = null;
       if (selectedPeriod === 'custom') {
-        formattedDate = `${customDate.year}-${customDate.month}-${customDate.day}`;
+        const dayStr = String(parseInt(customDate.day, 10)).padStart(2, '0');
+        const monthStr = String(customDate.month).padStart(2, '0');
+        formattedDate = `${customDate.year}-${monthStr}-${dayStr}`;
+      } else {
+        const parsed = parsePeriodDate(periodKey);
+        if (parsed.getTime() > 0) {
+          formattedDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+        }
       }
 
       const dataToSave = {
@@ -509,9 +513,9 @@ const InputNPF = ({ onError }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-4 md:gap-6">
           {segments.map((segment, index) => (
-            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-5">
+            <div key={segment.field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-5">
               <div className="flex items-center mb-3 md:mb-4">
                 <div className={`p-1.5 md:p-2 rounded-lg mr-2 md:mr-3 ${
                   index === 0 ? 'bg-blue-50' :
@@ -561,7 +565,7 @@ const InputNPF = ({ onError }) => {
         </div>
 
         {/* AUTO-CALCULATED RESULTS */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mt-4 md:mt-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4 mt-4 md:mt-6">
           {/* CFG */}
           <div className="bg-blue-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-blue-200">
             <label className="block text-xs md:text-sm font-medium text-blue-800 mb-2">
@@ -656,12 +660,7 @@ const InputNPF = ({ onError }) => {
   return (
     <>
       {/* Form Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.3 }}
-        className="bg-white/90 backdrop-blur-sm rounded-xl md:rounded-2xl shadow-xl border border-white/20 mb-4 md:mb-6"
-      >
+      <div className="bg-white rounded-xl md:rounded-2xl shadow-lg border border-slate-200 mb-4 md:mb-6">
         {/* Periode Selection */}
         <div className="p-4 md:p-6 border-b border-gray-200">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
@@ -753,24 +752,20 @@ const InputNPF = ({ onError }) => {
 
             {/* Action Buttons */}
             <div className="mt-6 md:mt-8 flex flex-col sm:flex-row gap-3 md:gap-4">
-              <motion.button
+              <button
                 type="button"
                 onClick={handleReset}
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border-2 border-gray-300 rounded-lg md:rounded-xl font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border-2 border-gray-300 rounded-lg md:rounded-xl font-medium text-gray-700 bg-white hover:bg-gray-50 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 <RefreshCw className="w-4 h-4 md:w-5 md:h-5 mr-1 md:mr-2" />
                 Reset All
-              </motion.button>
+              </button>
               
-              <motion.button
+              <button
                 type="submit"
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border border-transparent rounded-lg md:rounded-xl font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 text-xs md:text-sm border border-transparent rounded-lg md:rounded-xl font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 {loading ? (
                   <span className="flex items-center justify-center">
@@ -787,11 +782,11 @@ const InputNPF = ({ onError }) => {
                       : `Simpan ${getCustomPeriodLabel()}`}
                   </>
                 )}
-              </motion.button>
+              </button>
             </div>
           </form>
         </div>
-      </motion.div>
+      </div>
     </>
   );
 };

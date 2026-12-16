@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useNavigate } from 'react-router-dom';
 import authService from '../services/auth';
 import AppShell from '../components/AppShell';
@@ -10,11 +10,12 @@ import {
   AlertTriangle,
   LayoutDashboard
 } from 'lucide-react';
-import DashboardDPK from '../components/DashboardDPK';
-import DashboardPBY from '../components/DashboardPBY';
-import DashboardKol2 from '../components/DashboardKol2';
-import DashboardNPF from '../components/DashboardNPF';
 import DashboardSummary from '../components/DashboardSummary';
+
+const DashboardDPK = lazy(() => import('../components/DashboardDPK'));
+const DashboardPBY = lazy(() => import('../components/DashboardPBY'));
+const DashboardKol2 = lazy(() => import('../components/DashboardKol2'));
+const DashboardNPF = lazy(() => import('../components/DashboardNPF'));
 
 const Dashboard = () => {
   const [user, setUser] = useState(null);
@@ -132,13 +133,17 @@ const Dashboard = () => {
       )}
 
       {/* Active Segment Viewport */}
-      <div>
+      <Suspense fallback={
+        <div className="py-12 flex justify-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-2 border-slate-200 border-t-teal-700" />
+        </div>
+      }>
         {activeTab === 'summary' && <DashboardSummary />}
         {activeTab === 'dpk' && <DashboardDPK user={user} dashboardData={dashboardData} />}
         {activeTab === 'pby' && <DashboardPBY user={user} dashboardData={dashboardData} />}
         {activeTab === 'kol2' && <DashboardKol2 user={user} dashboardData={dashboardData} />}
         {activeTab === 'npf' && <DashboardNPF user={user} dashboardData={dashboardData} />}
-      </div>
+      </Suspense>
     </AppShell>
   );
 };

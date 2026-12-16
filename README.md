@@ -1,6 +1,6 @@
-# Dashboard Monitoring Branch (DashMoB)
+# Branch Performance Monitoring Dashboard
 
-DashMoB was built to digitize and simplify branch performance monitoring that was previously managed through spreadsheets and presentation reports. The system centralizes key financial and operational metrics into a responsive dashboard, enabling faster reporting, easier data management, activity tracking, and secure access from both desktop and mobile devices.
+Branch Performance Monitoring Dashboard was built to digitize and simplify branch performance monitoring for **BSI KCP Jakarta Tempo Pavillion 2 (Area Jakarta Saharjo)** that was previously managed manually through spreadsheets and presentation reports. The system centralizes key financial and operational metrics into a responsive dashboard, enabling automated MTD/YTD and target achievement calculations, PDF report auto-import, one-click landscape PNG/PDF export, activity tracking, and secure access from both desktop and mobile devices.
 
 > ⚠️ DISCLAIMER
 >
@@ -15,21 +15,21 @@ DashMoB was built to digitize and simplify branch performance monitoring that wa
 
 # Project Overview
 
-This dashboard was created to simplify branch performance monitoring and reporting. It provides a centralized interface for managing and tracking important branch metrics.
+This dashboard was created to simplify daily branch performance monitoring and reporting. Staff only need to upload a branch performance PDF report or enter core realization numbers, and all summaries, compositions, MTD/YTD movements, target achievements, and downloadable landscape reports are calculated and rendered automatically.
 
 ## Main Features
 
-- Secure JWT Authentication
-- Dashboard Overview
-- DPK Monitoring
-- Tabungan Monitoring
-- PBY Monitoring
-- KOL2 Monitoring
-- NPF Monitoring
+- Secure JWT Authentication (`HttpOnly` cookie & first-run admin setup)
+- Executive Dashboard Summary & Composition Charts
+- HD Landscape PNG & A4 PDF Summary Export
+- PDF Performance Report Auto-Import & Batch Save
+- Unified Multi-Module Data Input (DPK, PBY, Kol. 2, NPF) & Data Reset
+- DPK, Tabungan Khusus (Haji, Bisnis, Emas), PBY, Kol. 2, and NPF Monitoring Dashboards
+- Chronological Period Sorting & Dynamic MTD/YTD Baseline Calculations
 - CRUD Data Management
 - Activity Logging
-- Profile Management
-- Responsive Design
+- Profile & Password Management
+- Mobile-First Responsive Design
 
 # Demo Preview
 
@@ -88,18 +88,21 @@ User profile management and password update functionality.
 
 ## Frontend
 
-- React.js
+- React.js (v19)
 - React Router DOM
+- Tailwind CSS
 - Axios
-- Framer Motion
 - Lucide React
+- html-to-image
+- jsPDF
 
 ## Backend
 
-- Node.js
+- Node.js (>= 22)
 - Express.js
-- MySQL
-- JWT Authentication
+- MySQL (`mysql2`) + In-Memory Mock DB fallback (`mockDb.js`)
+- pdfjs-dist (PDF report parsing)
+- JWT Authentication (`HttpOnly` cookie)
 - bcryptjs
 - CORS
 
@@ -108,21 +111,47 @@ User profile management and password update functionality.
 # Folder Structure
 
 ```text
-dashboard/
-│
+.
 ├── client/
 │   ├── public/
+│   │   └── pic/
 │   ├── src/
 │   │   ├── components/
+│   │   │   ├── AppShell.jsx
+│   │   │   ├── DashboardDPK.jsx
+│   │   │   ├── DashboardKol2.jsx
+│   │   │   ├── DashboardNPF.jsx
+│   │   │   ├── DashboardPBY.jsx
+│   │   │   ├── DashboardSummary.jsx
+│   │   │   ├── InputDPK.jsx
+│   │   │   ├── InputKol2.jsx
+│   │   │   ├── InputNPF.jsx
+│   │   │   ├── InputPBY.jsx
+│   │   │   ├── ProtectedRoute.jsx
+│   │   │   └── UnifiedInput.jsx
 │   │   ├── pages/
-│   │   └── services/
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── Input.jsx
+│   │   │   ├── Login.jsx
+│   │   │   └── Profile.jsx
+│   │   ├── services/
+│   │   │   └── auth.js
+│   │   ├── utils/
+│   │   │   └── periodUtils.js
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── index.jsx
 │   └── package.json
 │
 ├── server/
+│   ├── mockDb.js
+│   ├── pdfParser.js
 │   ├── server.js
-│   ├── package.json
-│   └── .env.example
+│   └── package.json
 │
+├── demo/
+├── .env.example
+├── package.json
 └── README.md
 ```
 
@@ -133,161 +162,161 @@ dashboard/
 ## Clone Repository
 
 ```bash
-git clone https://github.com/yourusername/dashboard-branch.git
+git clone https://github.com/butterscotchh/dashboard-branch.git
 
 cd dashboard-branch
 ```
 
 ---
 
-## Backend
+## Install Dependencies
+
+Run from the root workspace directory to install dependencies across the root, `client`, and `server` workspaces:
 
 ```bash
-cd server
-
 npm install
 ```
 
-Create `.env`
+Create `.env` in the root directory based on `.env.example`:
 
 ```env
-PORT=
-DB_HOST=your_host
+DB_HOST=
+DB_NAME=
+DB_PASSWORD=
 DB_PORT=
-DB_USER=your_username
-DB_PASSWORD=your_password
-DB_NAME=your_database
-JWT_SECRET=your_secret
+DB_USER=
+JWT_SECRET=
+ADMIN_PASSWORD=
+APP_URL=http://localhost:3000
+REACT_APP_API_URL=
 ```
 
-Run backend
-
-```bash
-npm start
-```
-
-Backend runs on
-
-```
-http://localhost:5000
-```
+> If `DB_HOST`, `DB_USER`, or `DB_NAME` are left empty, the backend automatically starts in demo mode using the built-in in-memory mock database (`server/mockDb.js`). If `ADMIN_PASSWORD` is omitted, you can create the admin password on first visit via the login page activation flow.
 
 ---
 
-## Frontend
+## Run Application (Full-Stack)
+
+Build the frontend and start the Express server (serves both API and React SPA):
 
 ```bash
-cd client
-
-npm install
-```
-
-Create `.env.local`
-
-```env
-REACT_APP_API_URL=http://localhost:5000
-```
-
-Run
-
-```bash
+npm run build
 npm start
 ```
 
-Frontend runs on
+Or run in development mode (auto-builds when `client/src` or `client/public` changes):
 
+```bash
+npm run dev
 ```
+
+Application runs on:
+
+```text
 http://localhost:3000
 ```
 
 ---
 
-# Deployment
+## Frontend Development Server (Optional)
 
-## Frontend
+If you want to run the React development server separately during UI work:
 
-Vercel
-
-https://dashboard-tau-seven-19.vercel.app/
-
-## Backend
-
-Vercel
-
-https://dashboard-backend-virid.vercel.app/
+```bash
+cd client
+npm start
+```
 
 ---
 
 # API Overview
 
-## Authentication
+## Authentication & Setup
 
-- POST /api/login
-- GET /api/verify-token
-- POST /api/logout
+- `GET /api/auth/setup-status`
+- `POST /api/auth/setup-admin`
+- `POST /api/login`
+- `GET /api/verify-token`
+- `POST /api/logout`
 
-## Dashboard
+## Health & Dashboard
 
-- GET /api/dashboard
-- GET /api/branch-data
+- `GET /api/health`
+- `GET /api/test-db`
+- `GET /api/dashboard`
+- `GET /api/my-branch`
+- `GET /api/branch-data`
 
 ## DPK
 
-- GET /api/dpk
-- POST /api/dpk
-- DELETE /api/dpk/:period
+- `GET /api/dpk`
+- `GET /api/dpk/:period`
+- `POST /api/dpk`
+- `DELETE /api/dpk/:period`
 
 ## Tabungan
 
-- GET /api/tabungan
-- POST /api/tabungan
-- DELETE /api/tabungan/:period
+- `GET /api/tabungan`
+- `GET /api/tabungan/:period`
+- `POST /api/tabungan`
+- `DELETE /api/tabungan/:period`
 
 ## PBY
 
-- GET /api/pby
-- POST /api/pby
-- DELETE /api/pby/:period
+- `GET /api/pby`
+- `GET /api/pby/:period`
+- `POST /api/pby`
+- `DELETE /api/pby/:period`
 
 ## KOL2
 
-- GET /api/kol2
-- POST /api/kol2
-- DELETE /api/kol2/:period
+- `GET /api/kol2`
+- `GET /api/kol2/:period`
+- `POST /api/kol2`
+- `DELETE /api/kol2/:period`
 
 ## NPF
 
-- GET /api/npf
-- POST /api/npf
-- DELETE /api/npf/:period
+- `GET /api/npf`
+- `GET /api/npf/:period`
+- `POST /api/npf`
+- `DELETE /api/npf/:period`
+
+## PDF Import & Batch Data
+
+- `POST /api/import-pdf/parse`
+- `POST /api/data/batch-save`
+- `DELETE /api/data/reset`
 
 ## Activity Logs
 
-- GET /api/activity-logs
-- GET /api/activity-logs/my
-- GET /api/activity-logs/stats
+- `GET /api/activity-logs`
+- `GET /api/activity-logs/my`
+- `GET /api/activity-logs/stats`
+- `POST /api/activity-logs`
 
 ## User Profile
 
-- GET /api/profile
-- PATCH /api/users/profile
-- PATCH /api/users/password
+- `GET /api/profile`
+- `GET /api/users/me`
+- `PATCH /api/users/profile`
+- `PATCH /api/users/password`
 
 ---
 
 # Database
 
-The application uses MySQL with several main tables:
+The application uses MySQL (with an automatic in-memory mock database fallback in `server/mockDb.js` for local/demo setups) with the following main tables:
 
-- users
-- activity_logs
-- dpk_data
-- tabungan_data
-- pby_data
-- kol2_data
-- npf_data
+- `users`
+- `activity_logs`
+- `dpk_data`
+- `tabungan_data`
+- `pby_data`
+- `kol2_data`
+- `npf_data`
 
-The complete database schema has been comitted from this public repository for simplicity.
+The complete SQL dump/schema has been omitted from this public repository for simplicity.
 
 ---
 
@@ -295,43 +324,43 @@ The complete database schema has been comitted from this public repository for s
 
 Implemented features:
 
-- JWT Authentication
-- CRUD Operations
-- Dashboard Monitoring
-- Activity Logging
-- Profile Management
-- Responsive UI
-- REST API
-- MySQL Integration
-- Deployment on Vercel
-- Role-Based Access Control
-- Multi Branch Support
+- JWT Authentication (`HttpOnly` Cookie) & First-Run Admin Setup
+- Single Admin Branch Mode (KCP Jakarta Tempo Pavillion 2)
+- Executive Summary Dashboard & Composition Charts
+- Landscape HD PNG & A4 PDF Report Export
+- PDF Performance Report Auto-Import (`pdfjs-dist`) & Batch Save
+- Unified Multi-Section Data Input & One-Click Data Reset
+- DPK, Tabungan Khusus, PBY, Kol. 2, & NPF Monitoring
+- Activity Logging & Profile Management
+- Mobile-First Responsive UI (Compact Cards & Sticky-Column Tables)
+- REST API & MySQL Integration (with In-Memory Mock Fallback)
 
 ---
 
 # Future Improvements
 
-- Automatic Report
-- Data Visualization (Charts)
-- Export PDF & Excel
-- Refactor and put the backend in order
-- Notifications
+- Export Excel (`.xlsx`)
+- Multi-Branch Comparison & Switching
+- Role-Based Access Control (Multi-User)
+- Real-Time Notifications
+- Automated End-to-End Testing
 
 ---
 
 # What I Learned
 
-This internship gave me hands-on experience in:
+This project gave me hands-on experience in:
 
 - Full Stack Development
 - REST API Development
-- React.js Development
+- React.js & Tailwind CSS Development
 - Express.js
 - MySQL Database Design
-- Authentication using JWT
-- Password Hashing
-- Backend Deployment
-- Frontend Deployment
+- Authentication using JWT & `HttpOnly` Cookies
+- Password Hashing (`bcryptjs`)
+- PDF Data Extraction (`pdfjs-dist`)
+- Client-Side HD PNG & Landscape PDF Export (`html-to-image` & `jsPDF`)
+- Mobile-First Responsive UI Design
 - Git Version Control
 - Software Documentation
 

@@ -108,36 +108,53 @@ const Login = () => {
 
     return (
         <div className="h-[100dvh] w-full overflow-hidden grid grid-cols-1 lg:grid-cols-12 bg-white">
-            {/* Left Brand Panel (Desktop) — Large BSI Logo Only */}
-            <aside className="hidden lg:flex lg:col-span-6 xl:col-span-7 items-center justify-center p-12 bg-gradient-to-br from-slate-50 via-teal-50/50 to-slate-100 border-r border-slate-200">
-                {!logoFailed ? (
-                    <img
-                        src="/pic/logo.png"
-                        alt="Logo Bank Syariah Indonesia"
-                        referrerPolicy="no-referrer"
-                        onError={() => setLogoFailed(true)}
-                        className="w-64 h-64 xl:w-80 xl:h-80 object-contain select-none"
-                    />
-                ) : (
-                    <Building2 className="w-28 h-28 text-teal-700" />
-                )}
+            {/* Left Brand Panel (Desktop) — BSI Logo with Bank-Style Frosted Blur Backdrop */}
+            <aside className="relative hidden lg:flex lg:col-span-6 xl:col-span-7 items-center justify-center p-12 overflow-hidden bg-gradient-to-br from-[#072622] via-[#0B3B35] to-[#0E544C] border-r border-teal-900/20">
+                {/* Ambient banking light orbs */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-teal-400/25 blur-3xl"
+                />
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -bottom-28 -right-20 w-[28rem] h-[28rem] rounded-full bg-amber-300/20 blur-3xl"
+                />
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.08)_0%,transparent_70%)]"
+                />
+
+                {/* Frosted glass frame holding crisp white logo card */}
+                <div className="relative z-10 p-4 xl:p-5 rounded-3xl bg-white/85 backdrop-blur-2xl shadow-2xl ring-1 ring-white/40 flex items-center justify-center">
+                    {!logoFailed ? (
+                        <img
+                            src="/pic/logo2.png"
+                            alt="Logo Bank Syariah Indonesia"
+                            referrerPolicy="no-referrer"
+                            onError={() => setLogoFailed(true)}
+                            className="w-80 h-80 xl:w-[25rem] xl:h-[25rem] object-contain select-none"
+                        />
+                    ) : (
+                        <Building2 className="w-32 h-32 text-teal-700" />
+                    )}
+                </div>
             </aside>
 
             {/* Right Auth Form Panel (Zero-Scroll Mobile & Desktop) */}
             <main className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center items-center h-full px-6 sm:px-10 lg:px-14 bg-white">
                 <div className="w-full max-w-[380px]">
                     {/* Compact Mobile Logo Header (No Border) */}
-                    <div className="lg:hidden flex items-center gap-3 mb-6 pb-5 border-b border-slate-200">
+                    <div className="lg:hidden flex items-center gap-3.5 mb-6 pb-5 border-b border-slate-200">
                         {!logoFailed ? (
                             <img
-                                src="/pic/logo.png"
+                                src="/pic/logo2.png"
                                 alt="Logo Bank Syariah Indonesia"
                                 referrerPolicy="no-referrer"
                                 onError={() => setLogoFailed(true)}
-                                className="h-10 w-auto object-contain shrink-0"
+                                className="h-14 w-auto object-contain shrink-0"
                             />
                         ) : (
-                            <Building2 className="w-8 h-8 text-teal-700 shrink-0" />
+                            <Building2 className="w-10 h-10 text-teal-700 shrink-0" />
                         )}
                         <div className="min-w-0">
                             <p className="text-sm font-bold text-slate-900 truncate">

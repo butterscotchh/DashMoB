@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { 
   Save, 
   RefreshCw, 
@@ -19,6 +18,7 @@ import {
   Building2,
 } from 'lucide-react';
 import authService from '../services/auth';
+import { parsePeriodDate } from '../utils/periodUtils';
 
 const InputDPK = ({ onError }) => {
   const navigate = useNavigate();
@@ -146,22 +146,23 @@ const InputDPK = ({ onError }) => {
         const formattedData = {};
         const periods = [];
         
+        const toStrOrEmpty = (val) => (val !== null && val !== undefined && val !== '' ? val.toString() : '');
         response.data.forEach(item => {
           formattedData[item.period] = {
-            Tabungan: item.tabungan?.toString() || '',
-            Giro: item.giro?.toString() || '',
-            Deposito: item.deposito?.toString() || '',
-            DPK: item.dpk?.toString() || '',
+            Tabungan: toStrOrEmpty(item.tabungan),
+            Giro: toStrOrEmpty(item.giro),
+            Deposito: toStrOrEmpty(item.deposito),
+            DPK: toStrOrEmpty(item.dpk),
             growthTargets: {
-              Tabungan: item.target_tabungan ? item.target_tabungan.toString() : '',
-              Giro: item.target_giro ? item.target_giro.toString() : '',
-              Deposito: item.target_deposito ? item.target_deposito.toString() : '',
-              DPK: item.target_dpk ? item.target_dpk.toString() : '',
-              CASA: item.target_casa ? item.target_casa.toString() : ''
+              Tabungan: toStrOrEmpty(item.target_tabungan),
+              Giro: toStrOrEmpty(item.target_giro),
+              Deposito: toStrOrEmpty(item.target_deposito),
+              DPK: toStrOrEmpty(item.target_dpk),
+              CASA: toStrOrEmpty(item.target_casa)
             },
-            tabungan_haji: item.tabungan_haji?.toString() || '',
-            tabungan_bisnis: item.tabungan_bisnis?.toString() || '',
-            tabungan_emas: item.tabungan_emas?.toString() || '',
+            tabungan_haji: toStrOrEmpty(item.tabungan_haji),
+            tabungan_bisnis: toStrOrEmpty(item.tabungan_bisnis),
+            tabungan_emas: toStrOrEmpty(item.tabungan_emas),
             notes: item.notes || '',
             date: item.date || null
           };
@@ -183,25 +184,26 @@ const InputDPK = ({ onError }) => {
   const loadPeriodData = async (period) => {
     try {
       const response = await authService.getDPKPeriodData(period);
+      const toStrOrEmpty = (val) => (val !== null && val !== undefined && val !== '' ? val.toString() : '');
       
       if (response.success && response.data) {
         const data = response.data;
         setCurrentData({
-          Tabungan: data.tabungan?.toString() || '',
-          Giro: data.giro?.toString() || '',
-          Deposito: data.deposito?.toString() || ''
+          Tabungan: toStrOrEmpty(data.tabungan),
+          Giro: toStrOrEmpty(data.giro),
+          Deposito: toStrOrEmpty(data.deposito)
         });
         setCurrentGrowthTargets({
-          Tabungan: data.target_tabungan ? data.target_tabungan.toString() : '',
-          Giro: data.target_giro ? data.target_giro.toString() : '',
-          Deposito: data.target_deposito ? data.target_deposito.toString() : '',
-          DPK: data.target_dpk ? data.target_dpk.toString() : '',
-          CASA: data.target_casa ? data.target_casa.toString() : ''
+          Tabungan: toStrOrEmpty(data.target_tabungan),
+          Giro: toStrOrEmpty(data.target_giro),
+          Deposito: toStrOrEmpty(data.target_deposito),
+          DPK: toStrOrEmpty(data.target_dpk),
+          CASA: toStrOrEmpty(data.target_casa)
         });
         setTabunganData({
-          tabungan_haji: data.tabungan_haji ? data.tabungan_haji.toString() : '',
-          tabungan_bisnis: data.tabungan_bisnis ? data.tabungan_bisnis.toString() : '',
-          tabungan_emas: data.tabungan_emas ? data.tabungan_emas.toString() : ''
+          tabungan_haji: toStrOrEmpty(data.tabungan_haji),
+          tabungan_bisnis: toStrOrEmpty(data.tabungan_bisnis),
+          tabungan_emas: toStrOrEmpty(data.tabungan_emas)
         });
         setNotes(data.notes || '');
         
@@ -338,12 +340,9 @@ const InputDPK = ({ onError }) => {
   };
 
   const getCustomPeriodLabel = () => {
-    const months = {
-      '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr',
-      '05': 'May', '06': 'Jun', '07': 'Jul', '08': 'Aug',
-      '09': 'Sep', '10': 'Oct', '11': 'Nov', '12': 'Dec'
-    };
-    return formatPeriodString(customDate.day, customDate.month, customDate.year);
+    const dayNum = parseInt(customDate.day, 10);
+    const dayStr = !isNaN(dayNum) ? String(dayNum).padStart(2, '0') : customDate.day;
+    return formatPeriodString(dayStr, customDate.month, customDate.year);
   };
 
   const validateCustomDate = () => {
@@ -377,7 +376,9 @@ const InputDPK = ({ onError }) => {
     }
 
     const requiredFields = ['Tabungan', 'Giro', 'Deposito'];
-    const isEmpty = requiredFields.some(field => !currentData[field]);
+    const isEmpty = requiredFields.some(
+      field => currentData[field] === undefined || currentData[field] === null || String(currentData[field]).trim() === ''
+    );
     
     if (isEmpty) {
       onError('Harap isi semua field data aktual (Tabungan, Giro, Deposito)!');
@@ -389,7 +390,7 @@ const InputDPK = ({ onError }) => {
       const periodKey = selectedPeriod === 'custom' ? getCustomPeriodLabel() : selectedPeriod;
       
       const parseNullableNumber = (value) => {
-        if (!value && value !== '0') return null;
+        if (value === undefined || value === null || String(value).trim() === '') return null;
         const cleaned = value.toString().replace(',', '.');
         const parsed = parseFloat(cleaned);
         return isNaN(parsed) ? null : parsed;
@@ -405,23 +406,36 @@ const InputDPK = ({ onError }) => {
       const casaValue = tabunganValue + giroValue;
       const casaPercentageValue = dpkValue > 0 ? (casaValue / dpkValue) * 100 : 0;
 
-      // Data target
+      // Data target (null jika semua target kosong, tidak menjadi 0)
       const targetTabunganValue = parseNullableNumber(currentGrowthTargets.Tabungan);
       const targetGiroValue = parseNullableNumber(currentGrowthTargets.Giro);
       const targetDepositoValue = parseNullableNumber(currentGrowthTargets.Deposito);
       
-      const targetDPKValue = targetTabunganValue + targetGiroValue + targetDepositoValue;
-      const targetCASAValue = targetTabunganValue + targetGiroValue;
+      const hasDpkTargets = [targetTabunganValue, targetGiroValue, targetDepositoValue].some(v => v !== null);
+      const targetDPKValue = hasDpkTargets
+        ? (targetTabunganValue || 0) + (targetGiroValue || 0) + (targetDepositoValue || 0)
+        : null;
+      const hasCasaTargets = [targetTabunganValue, targetGiroValue].some(v => v !== null);
+      const targetCASAValue = hasCasaTargets
+        ? (targetTabunganValue || 0) + (targetGiroValue || 0)
+        : null;
 
       // Data tabungan khusus
       const tabunganHajiValue = parseNullableNumber(tabunganData.tabungan_haji);
       const tabunganBisnisValue = parseNullableNumber(tabunganData.tabungan_bisnis);
       const tabunganEmasValue = parseNullableNumber(tabunganData.tabungan_emas);
 
-      // Format date
+      // Format date (baik periode baru maupun edit periode lama)
       let formattedDate = null;
       if (selectedPeriod === 'custom') {
-        formattedDate = `${customDate.year}-${customDate.month}-${customDate.day}`;
+        const dayStr = String(parseInt(customDate.day, 10)).padStart(2, '0');
+        const monthStr = String(customDate.month).padStart(2, '0');
+        formattedDate = `${customDate.year}-${monthStr}-${dayStr}`;
+      } else {
+        const parsed = parsePeriodDate(periodKey);
+        if (parsed.getTime() > 0) {
+          formattedDate = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+        }
       }
 
       const dataToSave = {
@@ -464,8 +478,8 @@ const InputDPK = ({ onError }) => {
             Tabungan: currentGrowthTargets.Tabungan,
             Giro: currentGrowthTargets.Giro,
             Deposito: currentGrowthTargets.Deposito,
-            DPK: targetDPKValue.toString(),
-            CASA: targetCASAValue.toString()
+            DPK: targetDPKValue !== null ? targetDPKValue.toString() : '',
+            CASA: targetCASAValue !== null ? targetCASAValue.toString() : ''
           },
           tabungan_haji: tabunganData.tabungan_haji,
           tabungan_bisnis: tabunganData.tabungan_bisnis,
@@ -598,11 +612,11 @@ const InputDPK = ({ onError }) => {
           <h4 className="text-sm md:text-md font-semibold text-gray-700 mb-3 md:mb-4 pb-2 border-b border-gray-200">
             Data DPK Utama
           </h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4">
             {categories.map(({ field, label, icon }) => (
-              <div key={field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-4">
+              <div key={field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-4">
                 <div className="flex items-center mb-2 md:mb-3">
-                  <div className="p-1.5 md:p-2 rounded-lg bg-emerald-50 mr-2 md:mr-3">
+                  <div className="p-1.5 md:p-2 rounded-lg bg-emerald-50 mr-2 md:mr-3 shrink-0">
                     <div className="text-emerald-600">
                       {icon}
                     </div>
@@ -651,11 +665,11 @@ const InputDPK = ({ onError }) => {
           <h4 className="text-sm md:text-md font-semibold text-gray-700 mb-3 md:mb-4 pb-2 border-b border-gray-200">
             Detail Tabungan
           </h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4">
             {tabunganCategories.map(({ field, label, icon, bgClass, textClass, focusClass }) => (
-              <div key={field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-4">
+              <div key={field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-4">
                 <div className="flex items-center mb-2 md:mb-3">
-                  <div className={`p-1.5 md:p-2 rounded-lg ${bgClass} mr-2 md:mr-3`}>
+                  <div className={`p-1.5 md:p-2 rounded-lg ${bgClass} mr-2 md:mr-3 shrink-0`}>
                     <div className={textClass}>
                       {icon}
                     </div>
@@ -703,9 +717,9 @@ const InputDPK = ({ onError }) => {
           <h4 className="text-sm md:text-md font-semibold text-gray-700 mb-3 md:mb-4 pb-2 border-b border-gray-200">
             Hasil Perhitungan Otomatis
           </h4>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4">
             {/* DPK */}
-            <div className="bg-emerald-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-emerald-200">
+            <div className="bg-emerald-50 p-2.5 sm:p-3 md:p-4 rounded-lg md:rounded-xl border border-emerald-200">
               <label className="block text-xs md:text-sm font-medium text-emerald-800 mb-2">
                 <span className="flex items-center">
                   <DollarSign className="w-4 h-4 md:w-5 md:h-5 mr-2" />
@@ -802,11 +816,11 @@ const InputDPK = ({ onError }) => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4">
           {categories.map(({ field, label, icon }) => (
-            <div key={field} className="bg-white border border-gray-200 rounded-lg p-3 md:p-4">
+            <div key={field} className="bg-white border border-gray-200 rounded-lg p-2.5 sm:p-3 md:p-4">
               <div className="flex items-center mb-2 md:mb-3">
-                <div className="p-1.5 md:p-2 rounded-lg bg-blue-50 mr-2 md:mr-3">
+                <div className="p-1.5 md:p-2 rounded-lg bg-blue-50 mr-2 md:mr-3 shrink-0">
                   <div className="text-blue-600">
                     {icon}
                   </div>
@@ -849,7 +863,7 @@ const InputDPK = ({ onError }) => {
         </div>
 
         {/* AUTO-CALCULATED TARGET RESULTS */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 mt-4 md:mt-6">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3 md:gap-4 mt-4 md:mt-6">
           {/* Target DPK */}
           <div className="bg-blue-50 p-3 md:p-4 rounded-lg md:rounded-xl border border-blue-200">
             <label className="block text-xs md:text-sm font-medium text-blue-800 mb-2">
@@ -932,12 +946,7 @@ const InputDPK = ({ onError }) => {
   return (
     <>
       {/* Form Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.3 }}
-        className="bg-white/90 backdrop-blur-sm rounded-xl md:rounded-2xl shadow-xl border border-white/20 mb-4 md:mb-6"
-      >
+      <div className="bg-white rounded-xl md:rounded-2xl shadow-lg border border-slate-200 mb-4 md:mb-6">
         {/* Periode Selection */}
         <div className="p-4 md:p-6 border-b border-gray-200">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-4">
@@ -1082,24 +1091,20 @@ const InputDPK = ({ onError }) => {
 
             {/* Action Buttons */}
             <div className="mt-6 md:mt-8 flex flex-col sm:flex-row gap-3 md:gap-4">
-              <motion.button
+              <button
                 type="button"
                 onClick={handleReset}
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 border-2 border-gray-300 rounded-lg md:rounded-xl text-xs md:text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 border-2 border-gray-300 rounded-lg md:rounded-xl text-xs md:text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 <RefreshCw className="w-4 h-4 md:w-5 md:h-5 mr-1 md:mr-2" />
                 Reset All
-              </motion.button>
+              </button>
               
-              <motion.button
+              <button
                 type="submit"
-                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 border border-transparent rounded-lg md:rounded-xl text-xs md:text-sm font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-300"
+                className="flex-1 inline-flex items-center justify-center px-4 md:px-6 py-3 border border-transparent rounded-lg md:rounded-xl text-xs md:text-sm font-medium text-white bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 shadow-lg hover:shadow-xl transition-all duration-200"
                 disabled={loading}
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
               >
                 {loading ? (
                   <span className="flex items-center justify-center">
@@ -1116,11 +1121,11 @@ const InputDPK = ({ onError }) => {
                       : `Simpan ${getCustomPeriodLabel()}`}
                   </>
                 )}
-              </motion.button>
+              </button>
             </div>
           </form>
         </div>
-      </motion.div>
+      </div>
     </>
   );
 };
