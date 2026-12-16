@@ -1,6 +1,6 @@
-# Branch Performance Monitoring Dashboard
+# Dashboard Monitoring Branch (DashMoB)
 
-Branch Performance Monitoring Dashboard was built to digitize and simplify branch performance monitoring for **BSI KCP Jakarta Tempo Pavillion 2 (Area Jakarta Saharjo)** that was previously managed manually through spreadsheets and presentation reports. The system centralizes key financial and operational metrics into a responsive dashboard, enabling automated MTD/YTD and target achievement calculations, PDF report auto-import, one-click landscape PNG/PDF export, activity tracking, and secure access from both desktop and mobile devices.
+DashMoB was built to digitize and simplify branch performance monitoring for **BSI KCP Jakarta Tempo Pavillion 2 (Area Jakarta Saharjo)** that was previously managed manually through spreadsheets and presentation reports. The system centralizes key financial and operational metrics into a responsive dashboard, enabling automated MTD/YTD and target achievement calculations, PDF report auto-import, one-click landscape PNG/PDF export, activity tracking, and secure access from both desktop and mobile devices.
 
 > ⚠️ DISCLAIMER
 >
