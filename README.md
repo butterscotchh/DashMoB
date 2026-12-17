@@ -37,7 +37,7 @@ This dashboard was created to simplify daily branch performance monitoring and r
 
 User authentication using JWT-based login system.
 
-![Login Demo](./demo/login.gif)
+![Login Demo](./client/demo/login.gif)
 
 ---
 
@@ -45,7 +45,7 @@ User authentication using JWT-based login system.
 
 Overview of branch performance metrics and summary information.
 
-![Dashboard Overview](./demo/dashboard-overview.gif)
+![Dashboard Overview](./client/demo/dashboard-overview.gif)
 
 ---
 
@@ -53,7 +53,7 @@ Overview of branch performance metrics and summary information.
 
 Switching between DPK, PBY, KOL2, NPF, and other monitoring modules.
 
-![Section Navigation](./demo/section-navigation.gif)
+![Section Navigation](./client/demo/section-navigation.gif)
 
 ---
 
@@ -61,7 +61,7 @@ Switching between DPK, PBY, KOL2, NPF, and other monitoring modules.
 
 Monitoring DPK performance, CASA, Giro, Deposito, and Tabungan metrics.
 
-![DPK Dashboard](./demo/dpk-dashboard.gif)
+![DPK Dashboard](./client/demo/dpk-dashboard.gif)
 
 ---
 
@@ -70,8 +70,8 @@ Monitoring DPK performance, CASA, Giro, Deposito, and Tabungan metrics.
 Creating and updating DPK data through the management interface.
 
 <p align="center">
-  <img src="./demo/dpk-input.gif" width="45%">
-  <img src="./demo/dpk-edit.gif" width="45%">
+  <img src="./client/demo/dpk-input.gif" width="45%">
+  <img src="./client/demo/dpk-edit.gif" width="45%">
 </p>
 
 ---
@@ -80,7 +80,7 @@ Creating and updating DPK data through the management interface.
 
 User profile management and password update functionality.
 
-![Profile Management](./demo/profile-management.gif)
+![Profile Management](./client/demo/profile-management.gif)
 
 ---
 
@@ -113,6 +113,7 @@ User profile management and password update functionality.
 ```text
 .
 ├── client/
+│   ├── demo/
 │   ├── public/
 │   │   └── pic/
 │   ├── src/
@@ -139,18 +140,22 @@ User profile management and password update functionality.
 │   │   ├── utils/
 │   │   │   └── periodUtils.js
 │   │   ├── App.jsx
+│   │   ├── firebase.js
 │   │   ├── index.css
 │   │   └── index.jsx
 │   └── package.json
 │
 ├── server/
+│   ├── firebase/
+│   │   ├── firebase-applet-config.json
+│   │   ├── firebase-blueprint.json
+│   │   ├── firestore.rules
+│   │   └── security_spec.md
 │   ├── mockDb.js
 │   ├── pdfParser.js
 │   ├── server.js
 │   └── package.json
 │
-├── demo/
-├── .env.example
 ├── package.json
 └── README.md
 ```

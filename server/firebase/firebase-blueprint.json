@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Branch user profile with RBAC role (admin or staff).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 60, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "employee_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "position": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["staff", "admin"] },
+        "is_active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "full_name", "username", "employee_id", "branch_code", "position", "role", "is_active", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted admin registry document used by Firestore rules RBAC.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "DPKRecord": {
+      "title": "DPKRecord",
+      "description": "Dana Pihak Ketiga periodic record and target growth.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "branch_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dpk": { "type": "number" },
+        "tabungan": { "type": "number" },
+        "giro": { "type": "number" },
+        "deposito": { "type": "number" },
+        "casa": { "type": "number" },
+        "casa_percentage": { "type": "number" },
+        "target_dpk": { "type": "number" },
+        "target_tabungan": { "type": "number" },
+        "target_giro": { "type": "number" },
+        "target_deposito": { "type": "number" },
+        "target_casa": { "type": "number" },
+        "tabungan_haji": { "type": "number" },
+        "tabungan_bisnis": { "type": "number" },
+        "tabungan_emas": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "period", "date", "branch_id", "branch_name", "area", "dpk", "tabungan", "giro", "deposito", "casa", "casa_percentage", "target_dpk", "target_tabungan", "target_giro", "target_deposito", "target_casa", "tabungan_haji", "tabungan_bisnis", "tabungan_emas", "notes", "created_by", "createdAt", "updatedAt"]
+    },
+    "TabunganRecord": {
+      "title": "TabunganRecord",
+      "description": "Specialized Tabungan breakdown record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "branch_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tabungan_haji": { "type": "number" },
+        "tabungan_bisnis": { "type": "number" },
+        "tabungan_emas": { "type": "number" },
+        "tabungan_total": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "period", "date", "branch_id", "branch_name", "area", "tabungan_haji", "tabungan_bisnis", "tabungan_emas", "tabungan_total", "notes", "created_by", "createdAt", "updatedAt"]
+    },
+    "PBYRecord": {
+      "title": "PBYRecord",
+      "description": "Pembiayaan periodic record including Cair, Run Off, and Target Growth.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "branch_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "pby": { "type": "number" },
+        "sme": { "type": "number" },
+        "mikro": { "type": "number" },
+        "cfg": { "type": "number" },
+        "griya": { "type": "number" },
+        "oto": { "type": "number" },
+        "mitraguna": { "type": "number" },
+        "pensiun": { "type": "number" },
+        "pwg": { "type": "number" },
+        "cicil_emas": { "type": "number" },
+        "gadai_emas": { "type": "number" },
+        "target_pby": { "type": "number" },
+        "target_sme": { "type": "number" },
+        "target_mikro": { "type": "number" },
+        "target_cfg": { "type": "number" },
+        "target_griya": { "type": "number" },
+        "target_oto": { "type": "number" },
+        "target_mitraguna": { "type": "number" },
+        "target_pensiun": { "type": "number" },
+        "target_pwg": { "type": "number" },
+        "target_cicil_emas": { "type": "number" },
+        "target_gadai_emas": { "type": "number" },
+        "cair_pby": { "type": "number" },
+        "cair_sme": { "type": "number" },
+        "cair_mikro": { "type": "number" },
+        "cair_cfg": { "type": "number" },
+        "cair_griya": { "type": "number" },
+        "cair_oto": { "type": "number" },
+        "cair_mitraguna": { "type": "number" },
+        "cair_pensiun": { "type": "number" },
+        "cair_pwg": { "type": "number" },
+        "cair_cicil_emas": { "type": "number" },
+        "cair_gadai_emas": { "type": "number" },
+        "runoff_pby": { "type": "number" },
+        "runoff_sme": { "type": "number" },
+        "runoff_mikro": { "type": "number" },
+        "runoff_cfg": { "type": "number" },
+        "runoff_griya": { "type": "number" },
+        "runoff_oto": { "type": "number" },
+        "runoff_mitraguna": { "type": "number" },
+        "runoff_pensiun": { "type": "number" },
+        "runoff_pwg": { "type": "number" },
+        "runoff_cicil_emas": { "type": "number" },
+        "runoff_gadai_emas": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "period", "date", "branch_id", "branch_name", "area", "pby", "sme", "mikro", "cfg", "griya", "oto", "mitraguna", "pensiun", "pwg", "cicil_emas", "gadai_emas", "target_pby", "target_sme", "target_mikro", "target_cfg", "target_griya", "target_oto", "target_mitraguna", "target_pensiun", "target_pwg", "target_cicil_emas", "target_gadai_emas", "cair_pby", "cair_sme", "cair_mikro", "cair_cfg", "cair_griya", "cair_oto", "cair_mitraguna", "cair_pensiun", "cair_pwg", "cair_cicil_emas", "cair_gadai_emas", "runoff_pby", "runoff_sme", "runoff_mikro", "runoff_cfg", "runoff_griya", "runoff_oto", "runoff_mitraguna", "runoff_pensiun", "runoff_pwg", "runoff_cicil_emas", "runoff_gadai_emas", "notes", "created_by", "createdAt", "updatedAt"]
+    },
+    "Kol2Record": {
+      "title": "Kol2Record",
+      "description": "Kolektibilitas 2 periodic record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "branch_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kol2": { "type": "number" },
+        "sme": { "type": "number" },
+        "mikro": { "type": "number" },
+        "cfg": { "type": "number" },
+        "griya": { "type": "number" },
+        "oto": { "type": "number" },
+        "mitraguna": { "type": "number" },
+        "pensiun": { "type": "number" },
+        "pwg": { "type": "number" },
+        "cicil_emas": { "type": "number" },
+        "gadai_emas": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "period", "date", "branch_id", "branch_name", "area", "kol2", "sme", "mikro", "cfg", "griya", "oto", "mitraguna", "pensiun", "pwg", "cicil_emas", "gadai_emas", "notes", "created_by", "createdAt", "updatedAt"]
+    },
+    "NPFRecord": {
+      "title": "NPFRecord",
+      "description": "Non-Performing Financing periodic record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "period": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9-]+$" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "branch_id": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "branch_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "area": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "npf": { "type": "number" },
+        "sme": { "type": "number" },
+        "mikro": { "type": "number" },
+        "cfg": { "type": "number" },
+        "griya": { "type": "number" },
+        "oto": { "type": "number" },
+        "mitraguna": { "type": "number" },
+        "pensiun": { "type": "number" },
+        "pwg": { "type": "number" },
+        "cicil_emas": { "type": "number" },
+        "gadai_emas": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "period", "date", "branch_id", "branch_name", "area", "npf", "sme", "mikro", "cfg", "griya", "oto", "mitraguna", "pensiun", "pwg", "cicil_emas", "gadai_emas", "notes", "created_by", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable audit log of logins and data mutations. Only admins can list all users' logs.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "user_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["staff", "admin"] },
+        "device_type": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["success", "failed"] },
+        "description": { "type": "string", "maxLength": 250 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "action", "username", "user_name", "role", "device_type", "status", "description", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/app_meta/{metaId}": {
+      "schema": { "$ref": "#/entities/BootstrapState" },
+      "description": "First-run admin bootstrap sentinel document."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "PII-isolated branch user profiles with staff/admin RBAC."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted admin registry."
+    },
+    "/dpk_data/{docId}": {
+      "schema": { "$ref": "#/entities/DPKRecord" },
+      "description": "Shared branch DPK data accessible by active branch staff and admins."
+    },
+    "/tabungan_data/{docId}": {
+      "schema": { "$ref": "#/entities/TabunganRecord" },
+      "description": "Shared branch specialized Tabungan data."
+    },
+    "/pby_data/{docId}": {
+      "schema": { "$ref": "#/entities/PBYRecord" },
+      "description": "Shared branch PBY data."
+    },
+    "/kol2_data/{docId}": {
+      "schema": { "$ref": "#/entities/Kol2Record" },
+      "description": "Shared branch Kol. 2 data."
+    },
+    "/npf_data/{docId}": {
+      "schema": { "$ref": "#/entities/NPFRecord" },
+      "description": "Shared branch NPF data."
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Append-only activity & login audit logs. Only admins can list all users' logs."
+    }
+  }
+}

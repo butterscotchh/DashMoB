@@ -1,0 +1,472 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ============ GLOBAL PRIMITIVES ============
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'admin.tempo2@bsi-tempo2.local' ||
+        (request.auth.token.email == 'abthalakbar@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isActiveBranchMember(branchCode) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.is_active == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.branch_code == branchCode;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNum(val) {
+      return val is number;
+    }
+
+    function isNullableNum(val) {
+      return val == null || val is number;
+    }
+
+    // ============ ENTITY VALIDATION BLUEPRINTS ============
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'full_name', 'username', 'employee_id',
+          'branch_code', 'position', 'role', 'is_active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'full_name', 'username', 'employee_id',
+          'branch_code', 'position', 'role', 'is_active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 160)
+        && isNonEmptyStr(data.full_name, 120)
+        && isNonEmptyStr(data.username, 60)
+        && data.username.matches('^[a-zA-Z0-9_.-]+$')
+        && isNonEmptyStr(data.employee_id, 40)
+        && isNonEmptyStr(data.branch_code, 40)
+        && isNonEmptyStr(data.position, 80)
+        && data.role in ['staff', 'admin']
+        && data.is_active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 160)
+        && data.createdAt is timestamp;
+    }
+
+    function hasValidBranchHeader(data) {
+      return isValidId(data.ownerId)
+        && isNonEmptyStr(data.period, 32)
+        && data.period.matches('^[A-Za-z0-9-]+$')
+        && isNonEmptyStr(data.date, 16)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isNonEmptyStr(data.branch_id, 40)
+        && isNonEmptyStr(data.branch_name, 120)
+        && isNonEmptyStr(data.area, 120)
+        && isBoundedStr(data.notes, 500)
+        && isNonEmptyStr(data.created_by, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDpkData(data) {
+      return data.keys().hasAll([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'dpk', 'tabungan', 'giro', 'deposito', 'casa', 'casa_percentage',
+          'target_dpk', 'target_tabungan', 'target_giro', 'target_deposito', 'target_casa',
+          'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'dpk', 'tabungan', 'giro', 'deposito', 'casa', 'casa_percentage',
+          'target_dpk', 'target_tabungan', 'target_giro', 'target_deposito', 'target_casa',
+          'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && hasValidBranchHeader(data)
+        && isNum(data.dpk) && isNum(data.tabungan) && isNum(data.giro)
+        && isNum(data.deposito) && isNum(data.casa) && isNum(data.casa_percentage)
+        && isNullableNum(data.target_dpk) && isNullableNum(data.target_tabungan)
+        && isNullableNum(data.target_giro) && isNullableNum(data.target_deposito)
+        && isNullableNum(data.target_casa)
+        && isNum(data.tabungan_haji) && isNum(data.tabungan_bisnis) && isNum(data.tabungan_emas);
+    }
+
+    function isValidTabunganData(data) {
+      return data.keys().hasAll([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas', 'tabungan_total',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas', 'tabungan_total',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && hasValidBranchHeader(data)
+        && isNum(data.tabungan_haji) && isNum(data.tabungan_bisnis)
+        && isNum(data.tabungan_emas) && isNum(data.tabungan_total);
+    }
+
+    function isValidPbyData(data) {
+      return data.keys().hasAll([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'pby', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'target_pby', 'target_sme', 'target_mikro', 'target_cfg', 'target_griya', 'target_oto',
+          'target_mitraguna', 'target_pensiun', 'target_pwg', 'target_cicil_emas', 'target_gadai_emas',
+          'cair_pby', 'cair_sme', 'cair_mikro', 'cair_cfg', 'cair_griya', 'cair_oto',
+          'cair_mitraguna', 'cair_pensiun', 'cair_pwg', 'cair_cicil_emas', 'cair_gadai_emas',
+          'runoff_pby', 'runoff_sme', 'runoff_mikro', 'runoff_cfg', 'runoff_griya', 'runoff_oto',
+          'runoff_mitraguna', 'runoff_pensiun', 'runoff_pwg', 'runoff_cicil_emas', 'runoff_gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'pby', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'target_pby', 'target_sme', 'target_mikro', 'target_cfg', 'target_griya', 'target_oto',
+          'target_mitraguna', 'target_pensiun', 'target_pwg', 'target_cicil_emas', 'target_gadai_emas',
+          'cair_pby', 'cair_sme', 'cair_mikro', 'cair_cfg', 'cair_griya', 'cair_oto',
+          'cair_mitraguna', 'cair_pensiun', 'cair_pwg', 'cair_cicil_emas', 'cair_gadai_emas',
+          'runoff_pby', 'runoff_sme', 'runoff_mikro', 'runoff_cfg', 'runoff_griya', 'runoff_oto',
+          'runoff_mitraguna', 'runoff_pensiun', 'runoff_pwg', 'runoff_cicil_emas', 'runoff_gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && hasValidBranchHeader(data)
+        && isNum(data.pby) && isNum(data.sme) && isNum(data.mikro) && isNum(data.cfg)
+        && isNum(data.griya) && isNum(data.oto) && isNum(data.mitraguna) && isNum(data.pensiun)
+        && isNum(data.pwg) && isNum(data.cicil_emas) && isNum(data.gadai_emas)
+        && isNullableNum(data.target_pby) && isNullableNum(data.target_sme) && isNullableNum(data.target_mikro)
+        && isNullableNum(data.target_cfg) && isNullableNum(data.target_griya) && isNullableNum(data.target_oto)
+        && isNullableNum(data.target_mitraguna) && isNullableNum(data.target_pensiun) && isNullableNum(data.target_pwg)
+        && isNullableNum(data.target_cicil_emas) && isNullableNum(data.target_gadai_emas)
+        && isNum(data.cair_pby) && isNum(data.cair_sme) && isNum(data.cair_mikro) && isNum(data.cair_cfg)
+        && isNum(data.cair_griya) && isNum(data.cair_oto) && isNum(data.cair_mitraguna) && isNum(data.cair_pensiun)
+        && isNum(data.cair_pwg) && isNum(data.cair_cicil_emas) && isNum(data.cair_gadai_emas)
+        && isNum(data.runoff_pby) && isNum(data.runoff_sme) && isNum(data.runoff_mikro) && isNum(data.runoff_cfg)
+        && isNum(data.runoff_griya) && isNum(data.runoff_oto) && isNum(data.runoff_mitraguna) && isNum(data.runoff_pensiun)
+        && isNum(data.runoff_pwg) && isNum(data.runoff_cicil_emas) && isNum(data.runoff_gadai_emas);
+    }
+
+    function isValidKol2Data(data) {
+      return data.keys().hasAll([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'kol2', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'kol2', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && hasValidBranchHeader(data)
+        && isNum(data.kol2) && isNum(data.sme) && isNum(data.mikro) && isNum(data.cfg)
+        && isNum(data.griya) && isNum(data.oto) && isNum(data.mitraguna) && isNum(data.pensiun)
+        && isNum(data.pwg) && isNum(data.cicil_emas) && isNum(data.gadai_emas);
+    }
+
+    function isValidNpfData(data) {
+      return data.keys().hasAll([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'npf', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'period', 'date', 'branch_id', 'branch_name', 'area',
+          'npf', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+          'notes', 'created_by', 'createdAt', 'updatedAt'
+        ])
+        && hasValidBranchHeader(data)
+        && isNum(data.npf) && isNum(data.sme) && isNum(data.mikro) && isNum(data.cfg)
+        && isNum(data.griya) && isNum(data.oto) && isNum(data.mitraguna) && isNum(data.pensiun)
+        && isNum(data.pwg) && isNum(data.cicil_emas) && isNum(data.gadai_emas);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'action', 'username', 'user_name', 'role', 'device_type', 'status', 'description', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'action', 'username', 'user_name', 'role', 'device_type', 'status', 'description', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && isNonEmptyStr(data.action, 40)
+        && isNonEmptyStr(data.username, 60)
+        && isNonEmptyStr(data.user_name, 120)
+        && data.role in ['staff', 'admin']
+        && isNonEmptyStr(data.device_type, 32)
+        && data.status in ['success', 'failed']
+        && isBoundedStr(data.description, 250)
+        && data.createdAt is timestamp;
+    }
+
+    // ============ COLLECTION MATCH BLOCKS ============
+
+    // PII-isolated user profile documents
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().branch_code == 'KCP-TEMPO-001'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (isOwner(userId) && incoming().role == 'staff' && incoming().is_active == true)
+        );
+      allow update: if isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().branch_code == existing().branch_code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && existing().is_active == true
+            && incoming().role == existing().role
+            && incoming().is_active == existing().is_active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'username', 'position', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Trusted Admin registry (Only existing Admin can add/remove Admins)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isAdmin()
+        && isValidAdminMember(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // DPK Records (Shared across active KCP-TEMPO-001 branch members & admins)
+    match /dpk_data/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || ((resource == null || existing().branch_id == 'KCP-TEMPO-001') && isActiveBranchMember('KCP-TEMPO-001')));
+      allow list: if isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001'));
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && incoming().branch_id == 'KCP-TEMPO-001'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidDpkData(incoming());
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && existing().branch_id == 'KCP-TEMPO-001'
+        && incoming().branch_id == existing().branch_id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidDpkData(incoming())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'period', 'date', 'branch_id', 'branch_name', 'area',
+            'dpk', 'tabungan', 'giro', 'deposito', 'casa', 'casa_percentage',
+            'target_dpk', 'target_tabungan', 'target_giro', 'target_deposito', 'target_casa',
+            'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas',
+            'notes', 'created_by', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001')));
+    }
+
+    // Tabungan Khusus Records
+    match /tabungan_data/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || ((resource == null || existing().branch_id == 'KCP-TEMPO-001') && isActiveBranchMember('KCP-TEMPO-001')));
+      allow list: if isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001'));
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && incoming().branch_id == 'KCP-TEMPO-001'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidTabunganData(incoming());
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && existing().branch_id == 'KCP-TEMPO-001'
+        && incoming().branch_id == existing().branch_id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidTabunganData(incoming())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'period', 'date', 'branch_id', 'branch_name', 'area',
+            'tabungan_haji', 'tabungan_bisnis', 'tabungan_emas', 'tabungan_total',
+            'notes', 'created_by', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001')));
+    }
+
+    // PBY Records
+    match /pby_data/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || ((resource == null || existing().branch_id == 'KCP-TEMPO-001') && isActiveBranchMember('KCP-TEMPO-001')));
+      allow list: if isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001'));
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && incoming().branch_id == 'KCP-TEMPO-001'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidPbyData(incoming());
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && existing().branch_id == 'KCP-TEMPO-001'
+        && incoming().branch_id == existing().branch_id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidPbyData(incoming())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'period', 'date', 'branch_id', 'branch_name', 'area',
+            'pby', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+            'target_pby', 'target_sme', 'target_mikro', 'target_cfg', 'target_griya', 'target_oto',
+            'target_mitraguna', 'target_pensiun', 'target_pwg', 'target_cicil_emas', 'target_gadai_emas',
+            'cair_pby', 'cair_sme', 'cair_mikro', 'cair_cfg', 'cair_griya', 'cair_oto',
+            'cair_mitraguna', 'cair_pensiun', 'cair_pwg', 'cair_cicil_emas', 'cair_gadai_emas',
+            'runoff_pby', 'runoff_sme', 'runoff_mikro', 'runoff_cfg', 'runoff_griya', 'runoff_oto',
+            'runoff_mitraguna', 'runoff_pensiun', 'runoff_pwg', 'runoff_cicil_emas', 'runoff_gadai_emas',
+            'notes', 'created_by', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001')));
+    }
+
+    // Kol. 2 Records
+    match /kol2_data/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || ((resource == null || existing().branch_id == 'KCP-TEMPO-001') && isActiveBranchMember('KCP-TEMPO-001')));
+      allow list: if isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001'));
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && incoming().branch_id == 'KCP-TEMPO-001'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidKol2Data(incoming());
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && existing().branch_id == 'KCP-TEMPO-001'
+        && incoming().branch_id == existing().branch_id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidKol2Data(incoming())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'period', 'date', 'branch_id', 'branch_name', 'area',
+            'kol2', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+            'notes', 'created_by', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001')));
+    }
+
+    // NPF Records
+    match /npf_data/{docId} {
+      allow get: if isValidId(docId) && (isAdmin() || ((resource == null || existing().branch_id == 'KCP-TEMPO-001') && isActiveBranchMember('KCP-TEMPO-001')));
+      allow list: if isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001'));
+      allow create: if isValidId(docId)
+        && isSignedIn()
+        && incoming().branch_id == 'KCP-TEMPO-001'
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidNpfData(incoming());
+      allow update: if isValidId(docId)
+        && isSignedIn()
+        && existing().branch_id == 'KCP-TEMPO-001'
+        && incoming().branch_id == existing().branch_id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isActiveBranchMember('KCP-TEMPO-001'))
+        && isValidNpfData(incoming())
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'period', 'date', 'branch_id', 'branch_name', 'area',
+            'npf', 'sme', 'mikro', 'cfg', 'griya', 'oto', 'mitraguna', 'pensiun', 'pwg', 'cicil_emas', 'gadai_emas',
+            'notes', 'created_by', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || (existing().branch_id == 'KCP-TEMPO-001' && isActiveBranchMember('KCP-TEMPO-001')));
+    }
+
+    // Append-Only Activity & Login Logs (Admin can view all users; Staff restricted to own)
+    match /activity_logs/{logId} {
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid)));
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidActivityLog(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().role == 'staff' || isAdmin());
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
+    }
+  }
+}

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import Login from './pages/Login';
 import ProtectedRoute from './components/ProtectedRoute';
+import ErrorBoundary from './components/ErrorBoundary';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Input = lazy(() => import('./pages/Input'));
@@ -32,7 +33,8 @@ const AuthEventListener = () => {
 
 function App() {
   return (
-    <Router>
+    <ErrorBoundary>
+      <Router>
       <AuthEventListener />
       <Suspense fallback={<PageLoader />}>
         <Routes>
@@ -73,6 +75,7 @@ function App() {
         </Routes>
       </Suspense>
     </Router>
+    </ErrorBoundary>
   );
 }
 
