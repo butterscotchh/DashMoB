@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.production
+.env.development
+!.env.example
+
+# Firebase / Service Account Secrets
+serviceAccountKey.json
+*firebase-adminsdk*.json
+*.key.json
+*.pem
+
+# Build & Runtime
+client/build/
+dist/
+dist-ssr/
+.vercel/
+.aistudio/
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+Thumbs.db

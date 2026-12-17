@@ -9,8 +9,14 @@ node_modules/
 .env.development
 
 # Build
+build/
 dist/
 dist-ssr/
+
+# Secret keys
+serviceAccountKey.json
+*.key.json
+*.pem
 
 # Logs
 logs/
