@@ -324,14 +324,7 @@ const UnifiedInput = ({ onError }) => {
     setStatusMessage(null);
 
     try {
-      const base64 = await new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Gagal membaca file dari perangkat'));
-        reader.readAsDataURL(file);
-      });
-
-      const res = await authService.parsePdfReport(base64, file.name);
+      const res = await authService.parsePdfReport(file, file.name);
       if (!res.success || !res.data) {
         showToast('error', res.error || 'Gagal membaca tabel dari PDF');
         return;

@@ -1659,27 +1659,45 @@ const authService = {
 
   // ============ IMPORT PDF, BATCH SAVE & RESET DATA ============
 
-  async parsePdfReport(fileBase64, fileName) {
+  async parsePdfReport(fileInput, fileName) {
     try {
       const firebaseUser = await requireAuthUser();
       if (!firebaseUser) {
         return { success: false, error: 'Silakan login terlebih dahulu' };
       }
-      const token = await firebaseUser.getIdToken();
-      const response = await api.post(
-        '/api/import-pdf/parse',
-        { fileBase64, fileName },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (response.data?.success) {
-        await this.logActivity('parse_pdf').catch(() => {});
+
+      const { parseDashboardPdfBytes, base64ToUint8Array } = await import('../utils/pdfParser');
+
+      let bytes;
+      if (fileInput instanceof Uint8Array) {
+        bytes = fileInput;
+      } else if (fileInput instanceof ArrayBuffer) {
+        bytes = new Uint8Array(fileInput);
+      } else if (fileInput && typeof fileInput.arrayBuffer === 'function') {
+        bytes = new Uint8Array(await fileInput.arrayBuffer());
+      } else if (typeof fileInput === 'string') {
+        bytes = base64ToUint8Array(fileInput);
+      } else {
+        return { success: false, error: 'File PDF tidak ditemukan' };
       }
-      return response.data;
+
+      if (!bytes.length || bytes.length > 10 * 1024 * 1024) {
+        return { success: false, error: 'Ukuran file PDF tidak valid (maksimal 10 MB)' };
+      }
+
+      const parsed = await parseDashboardPdfBytes(bytes);
+      await this.logActivity('parse_pdf').catch(() => {});
+
+      return {
+        success: true,
+        fileName: typeof fileName === 'string' ? fileName.slice(0, 120) : 'report.pdf',
+        data: parsed,
+      };
     } catch (error) {
       console.error('Parse PDF error:', error);
       return {
         success: false,
-        error: error.response?.data?.error || error.message || 'Gagal membaca file PDF',
+        error: error?.message || 'Gagal membaca file PDF',
       };
     }
   },

@@ -67,6 +67,7 @@ const isAllowedOrigin = (origin) => {
     /^https:\/\/[a-z0-9-]+\.run\.app$/i,
     /^https:\/\/[a-z0-9-]+\.web\.app$/i,
     /^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/i,
+    /^https:\/\/[a-z0-9-]+\.vercel\.app$/i,
   ];
   if (process.env.APP_URL) {
     try {
